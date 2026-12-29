@@ -22,13 +22,15 @@ export interface ServiceEvents {
   updateSource: [source: { host: string; token: string }];
 }
 
+const DEFAULT_SETTINGS: Settings = { startWithWindows: false, theme: "system" };
+
 const SETTINGS_FILE = () => join(configDir(), "app-settings.json");
 
 function loadSettings(): Settings {
   try {
-    return { startWithWindows: false, ...(JSON.parse(readFileSync(SETTINGS_FILE(), "utf8")) as Partial<Settings>) };
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(readFileSync(SETTINGS_FILE(), "utf8")) as Partial<Settings>) };
   } catch {
-    return { startWithWindows: false };
+    return { ...DEFAULT_SETTINGS };
   }
 }
 

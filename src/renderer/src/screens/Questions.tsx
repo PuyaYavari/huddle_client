@@ -1,6 +1,8 @@
-// Questions (client 0004 decision 1): one question per step with a step bar, options with the
-// recommended one first, Other, Skip / Pass / Ask the lead, then a review page with the two
-// submit buttons. Also the idle view (waiting count, Get next question batch) and collisions.
+// Questions (client 0004 decisions 1, 13, 14): one question per step with a step bar, options
+// with the recommended one first but nothing chosen; choosing an option moves on (Back goes
+// back); Other, Skip / Pass / Ask the lead; Review opens once every question is handled, with
+// the two submit buttons; "Stop here" sends what's answered and gives the rest back. Also the
+// idle view (waiting count, Get next question batch) and collisions.
 import { useEffect, useState } from "react";
 import type { AnswerView, QuestionView } from "@huddle/protocol";
 import { describeDraft, draftComplete, type Draft } from "../../../core/drafts";
@@ -13,7 +15,8 @@ export function Questions({ s }: { s: SessionState }) {
       {s.collisions.map((c) => (
         <Collision key={c.collisionId} c={c} />
       ))}
-      {s.batch ? <Batch s={s} /> : <Idle s={s} />}
+      {/* A new batch starts fresh at its first question, even right after the previous one. */}
+      {s.batch ? <Batch key={s.batch.batchId} s={s} /> : <Idle s={s} />}
       <Notices s={s} />
     </div>
   );
@@ -37,29 +40,60 @@ function Idle({ s }: { s: SessionState }) {
 function Batch({ s }: { s: SessionState }) {
   const b = s.batch!;
   const [step, setStep] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  const done = (i: number) => draftComplete(b.questions[i]!, b.drafts[b.questions[i]!.id]);
+  const allDone = b.questions.every((_, i) => done(i));
+  // The Review tab opens once everything is handled; the last answer also leads there.
   const review = step >= b.questions.length;
   useEffect(() => {
     if (step > b.questions.length) setStep(b.questions.length);
   }, [b.questions.length, step]);
+  /** After question i: the next one not handled yet (after i, then from the start), else the review. */
+  const after = (i: number) => {
+    const isDone = (k: number) => k === i || done(k);
+    const order = [...b.questions.keys()].filter((k) => k > i).concat([...b.questions.keys()].filter((k) => k < i));
+    const next = order.find((k) => !isDone(k));
+    setStep(next ?? b.questions.length);
+  };
+  const answered = b.questions.filter((_, i) => done(i)).length;
   const q = b.questions[step];
-  const allDone = b.questions.every((x) => draftComplete(x, b.drafts[x.id]));
   return (
     <div className="card">
-      <div className="steps" role="tablist">
-        {b.questions.map((x, i) => (
-          <button key={x.id} role="tab" className={`step ${i === step ? "current" : ""} ${draftComplete(x, b.drafts[x.id]) ? "done" : ""}`} onClick={() => setStep(i)}>
-            Q{i + 1}
+      <div className="spread">
+        <div className="steps" role="tablist">
+          {b.questions.map((x, i) => (
+            <button key={x.id} role="tab" aria-selected={i === step} className={`step ${i === step ? "current" : ""} ${done(i) ? "done" : ""}`} onClick={() => setStep(i)}>
+              Q{i + 1}
+            </button>
+          ))}
+          <button role="tab" aria-selected={review} className={`step ${review ? "current" : ""}`} disabled={!allDone} title={allDone ? undefined : "Answer every question first"} onClick={() => setStep(b.questions.length)}>
+            Review
           </button>
-        ))}
-        <button role="tab" className={`step ${review ? "current" : ""}`} onClick={() => setStep(b.questions.length)}>
-          Review
-        </button>
+        </div>
+        {!stopping && (
+          <button className="link" onClick={() => setStopping(true)}>
+            Stop here…
+          </button>
+        )}
       </div>
+      {stopping && (
+        <div className="banner info">
+          <div className="grow">
+            {answered === b.questions.length
+              ? "Send your answers and stop?"
+              : `Send the ${answered} you've handled and give the other ${b.questions.length - answered} back, for later or for someone else?`}
+          </div>
+          <button className="primary" disabled={s.busy} onClick={() => void api().stopBatch()}>
+            Stop and send
+          </button>
+          <button onClick={() => setStopping(false)}>Cancel</button>
+        </div>
+      )}
       {review || !q ? (
         <Review s={s} allDone={allDone} goTo={setStep} />
       ) : (
         // Remounts (and takes the host's draft again) only when the question itself changes, e.g. new options from the lead.
-        <QuestionStep key={`${q.id}:${JSON.stringify(q.options)}`} q={q} draft={b.drafts[q.id]} busy={s.busy} next={() => setStep(step + 1)} back={step > 0 ? () => setStep(step - 1) : undefined} />
+        <QuestionStep key={`${q.id}:${JSON.stringify(q.options)}`} q={q} draft={b.drafts[q.id]} busy={s.busy} next={() => after(step)} back={step > 0 ? () => setStep(step - 1) : undefined} />
       )}
     </div>
   );
@@ -68,7 +102,7 @@ function Batch({ s }: { s: SessionState }) {
 function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: Draft | undefined; busy: boolean; next: () => void; back?: () => void }) {
   // The step keeps its own draft while you edit: changes go to the app at once, but the app's
   // snapshots arrive later, so building on them would lose quick changes (e.g. a tick, then typing).
-  const [d, setLocal] = useState<Draft>(draft ?? { kind: "answer", choices: [0] });
+  const [d, setLocal] = useState<Draft>(draft ?? { kind: "answer", choices: [] });
   const [asking, setAsking] = useState(false);
   const [askText, setAskText] = useState("");
   const set = (nd: Draft) => {
@@ -77,9 +111,15 @@ function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: 
   };
   const choices = d.kind === "answer" ? d.choices : [];
   const other = d.kind === "answer" ? (d.other ?? "") : "";
+  const [otherChosen, setOtherChosen] = useState(!q.multiSelect && d.kind === "answer" && d.choices.length === 0 && !!d.other);
   const toggle = (i: number) => {
     if (q.multiSelect) set({ kind: "answer", choices: choices.includes(i) ? choices.filter((c) => c !== i) : [...choices, i].sort((a, b) => a - b), ...(other ? { other } : {}) });
-    else set({ kind: "answer", choices: [i] });
+    else {
+      // One click answers a single-choice question and moves on (decision 13).
+      setOtherChosen(false);
+      set({ kind: "answer", choices: [i] });
+      next();
+    }
   };
   return (
     <div>
@@ -99,20 +139,24 @@ function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: 
             <label key={i} className={`option ${choices.includes(i) ? "selected" : ""}`}>
               <input type={q.multiSelect ? "checkbox" : "radio"} name={`q${q.id}`} checked={choices.includes(i)} onChange={() => toggle(i)} />
               <span>
-                <b>{o.label}</b>
+                <b>{i === 0 ? o.label.replace(/\s*\(recommended\)\s*$/i, "") : o.label}</b>
                 {i === 0 && <span className="recommended">Recommended</span>}
                 {o.description && <div className="muted small">{o.description}</div>}
               </span>
             </label>
           ))}
-          <label className={`option ${other && !choices.length ? "selected" : ""}`}>
+          <label className={`option ${(q.multiSelect ? other : otherChosen) ? "selected" : ""}`}>
             <input
               type={q.multiSelect ? "checkbox" : "radio"}
               name={`q${q.id}`}
-              checked={q.multiSelect ? other.length > 0 : choices.length === 0}
-              onChange={() =>
-                q.multiSelect ? set({ kind: "answer", choices }) /* unticking Other clears its text */ : set({ kind: "answer", choices: [], ...(other ? { other } : {}) })
-              }
+              checked={q.multiSelect ? other.length > 0 : otherChosen}
+              onChange={() => {
+                if (q.multiSelect) set({ kind: "answer", choices }); /* unticking Other clears its text */
+                else {
+                  setOtherChosen(true);
+                  set({ kind: "answer", choices: [], ...(other ? { other } : {}) });
+                }
+              }}
             />
             <span style={{ flex: 1 }}>
               <b>Other</b>
@@ -120,7 +164,11 @@ function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: 
                 placeholder="Your own answer"
                 value={other}
                 maxLength={4000}
-                onChange={(e) => set({ kind: "answer", choices: q.multiSelect ? choices : [], ...(e.target.value ? { other: e.target.value } : {}) })}
+                onFocus={() => !q.multiSelect && setOtherChosen(true)}
+                onChange={(e) => {
+                  if (!q.multiSelect) setOtherChosen(true);
+                  set({ kind: "answer", choices: q.multiSelect ? choices : [], ...(e.target.value ? { other: e.target.value } : {}) });
+                }}
               />
             </span>
           </label>
@@ -130,7 +178,7 @@ function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: 
         <div className="card">
           <b>Skip for now</b> <span className="muted">(it comes back to you later)</span>
           <input type="text" placeholder="Why? e.g. need to check X first" value={d.reason} onChange={(e) => set({ kind: "skip", reason: e.target.value })} />
-          <button className="link" onClick={() => set({ kind: "answer", choices: [0] })}>
+          <button className="link" onClick={() => set({ kind: "answer", choices: [] })}>
             Answer it instead
           </button>
         </div>
@@ -139,7 +187,7 @@ function QuestionStep({ q, draft, busy, next, back }: { q: QuestionView; draft: 
         <div className="card">
           <b>Ask someone else</b>
           <input type="text" placeholder="Why? (optional)" value={d.reason ?? ""} onChange={(e) => set({ kind: "pass", ...(e.target.value ? { reason: e.target.value } : {}) })} />
-          <button className="link" onClick={() => set({ kind: "answer", choices: [0] })}>
+          <button className="link" onClick={() => set({ kind: "answer", choices: [] })}>
             Answer it instead
           </button>
         </div>

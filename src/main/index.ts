@@ -159,6 +159,7 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
   runChecks: () => service.runChecks(),
   setSettings: (patch: Parameters<HuddleApi["setSettings"]>[0]) => {
     const s = service.setSettings(patch);
+    nativeTheme.themeSource = s.theme;
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startWithWindows, args: ["--hidden"] });
   },
   moveFolder: (folder: string) => service.moveFolder(folder),
@@ -170,6 +171,7 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
   requestBatch: () => service.getSession()?.requestBatch(),
   setDraft: (id: number, d: Parameters<HuddleApi["setDraft"]>[1]) => service.getSession()?.setDraft(id, d),
   submit: (next: boolean) => service.getSession()?.submit(next) ?? false,
+  stopBatch: () => service.getSession()?.stopBatch() ?? false,
   clarify: (id: number, text: string) => service.getSession()?.clarify(id, text),
   collisionChoice: (id: number, c: "mine" | "theirs" | "owner") => service.getSession()?.collisionChoice(id, c),
   collisionDecide: (id: number, d: Parameters<HuddleApi["collisionDecide"]>[1]) => service.getSession()?.collisionDecide(id, d),
@@ -222,6 +224,8 @@ app.on("before-quit", () => {
 
 void app.whenReady().then(() => {
   app.setAppUserModelId("com.puyayavari.huddle");
+  // The window's prefers-color-scheme follows this (client 0004 decision 15).
+  nativeTheme.themeSource = service.snapshot().settings.theme;
   createWindow(!process.argv.includes("--hidden"));
   createTray();
   service.start();

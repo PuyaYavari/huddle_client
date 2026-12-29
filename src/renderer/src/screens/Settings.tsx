@@ -70,6 +70,15 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
 
       <div className="card stack">
         <h2>Huddle</h2>
+        <div className="row" role="radiogroup" aria-label="Theme">
+          <b>Theme</b>
+          {(["system", "light", "dark"] as const).map((t) => (
+            <label key={t} className="row">
+              <input type="radio" name="theme" checked={snap.settings.theme === t} onChange={() => void api().setSettings({ theme: t })} />
+              {t === "system" ? "Follow Windows" : t === "light" ? "Light" : "Dark"}
+            </label>
+          ))}
+        </div>
         <label className="row">
           <input type="checkbox" checked={snap.settings.startWithWindows} onChange={(e) => void api().setSettings({ startWithWindows: e.target.checked })} /> Start with Windows (in the tray)
         </label>

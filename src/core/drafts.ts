@@ -2,15 +2,11 @@
 // imports: the desktop app's window uses these too.
 import type { QuestionView } from "@huddle/protocol";
 
-/** How the developer handles one question; the recommended option is pre-selected (client 0002 decision 1). */
+/** How the developer handles one question; nothing is chosen until they choose (client 0004 decision 13). */
 export type Draft =
   | { kind: "answer"; choices: number[]; other?: string }
   | { kind: "skip"; reason: string }
   | { kind: "pass"; reason?: string };
-
-export function defaultDraft(q: QuestionView): Draft {
-  return { kind: "answer", choices: [0] };
-}
 
 /** A draft that can be submitted as it is. */
 export function draftComplete(q: QuestionView, d: Draft | undefined): boolean {

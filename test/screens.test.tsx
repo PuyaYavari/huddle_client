@@ -20,7 +20,7 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
     host: "ws://100.1.2.3:7420/ws",
     folder: "D:\\Huddle\\Game",
     session: session?.getState() ?? null,
-    settings: { startWithWindows: false },
+    settings: { startWithWindows: false, theme: "system" },
     update: { state: "idle" },
     checks: null,
     setupError: null,
@@ -36,7 +36,7 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
     defaultFolder: async () => "C:\\Users\\a\\Documents\\Huddle\\Game",
     checkFolder: async () => null,
   };
-  for (const name of ["requestBatch", "setDraft", "submit", "clarify", "messageLead", "decideCommand", "reportCommand", "stopCommand", "approvalDecision", "ownerRequest"] as const)
+  for (const name of ["requestBatch", "setDraft", "submit", "stopBatch", "clarify", "messageLead", "decideCommand", "reportCommand", "stopCommand", "approvalDecision", "ownerRequest"] as const)
     (delegated as Record<string, unknown>)[name] = (...args: unknown[]) => (session as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
   const api = new Proxy(delegated, {
     get: (target, name: string) => (...args: unknown[]) => {
@@ -89,31 +89,45 @@ describe("setup (decision 7)", () => {
   });
 });
 
-describe("questions (decision 1)", () => {
-  it("steps through a batch (recommended first, multi-select with Other, skip with a reason) and submits from the review", async () => {
+describe("questions (decisions 1, 13, 14)", () => {
+  it("chooses nothing, moves on when an option is chosen, opens the review only when all are handled, then submits", async () => {
     const { t, s } = connected();
-    s.handle(batch(1, [question(1), question(2, { multiSelect: true, text: "Which jobs?" }), question(3)]));
+    s.handle(batch(1, [question(1, { options: [{ label: "Yes (Recommended)" }, { label: "No" }] }), question(2, { multiSelect: true, text: "Which jobs?" }), question(3)]));
     await show(fakeApi(s).api);
     expect(screen.getByText("Question 1?")).toBeTruthy();
+    // The lead's own "(Recommended)" isn't repeated next to the tag.
+    expect(screen.getByText("Yes")).toBeTruthy();
     expect(screen.getByText("Recommended")).toBeTruthy();
-    expect((screen.getByRole("radio", { name: /Yes/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByRole("radio").some((r) => (r as HTMLInputElement).checked)).toBe(false);
+    expect(screen.getByRole("tab", { name: "Review" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+
+    // One click answers Q1 and shows Q2; Back returns to Q1 with the choice kept.
+    fireEvent.click(screen.getByRole("radio", { name: /No/ }));
+    await act(() => tick(10));
+    expect(screen.getByText("Which jobs?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect((screen.getByRole("radio", { name: /No/ }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    // Q2: a multi-select tick, then Other's text; the tick must survive the typing.
+    // Q2 (multi-select): ticks don't move on; the tick survives typing Other; Next does.
+    expect(screen.getAllByRole("checkbox").some((r) => (r as HTMLInputElement).checked)).toBe(false);
     fireEvent.click(screen.getByRole("checkbox", { name: /No/ }));
     fireEvent.change(screen.getByPlaceholderText("Your own answer"), { target: { value: "a beekeeper" } });
     await act(() => tick(10));
+    expect(screen.getByText("Which jobs?")).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: /No/ }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
-    // Q3: skip needs a reason before Next.
+    // Q3: skip needs a reason before Next; then the review (now open).
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
     fireEvent.change(screen.getByPlaceholderText(/need to check X/), { target: { value: "ask Puya" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
-
+    await act(() => tick(10));
     expect(screen.getByText("Review your answers")).toBeTruthy();
-    expect(screen.getByText("Yes; No; Other: a beekeeper")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Review" })).toHaveProperty("disabled", false);
+    expect(screen.getByText("No; Other: a beekeeper")).toBeTruthy();
     expect(screen.getByText("skip: ask Puya")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     await act(() => tick(10));
@@ -122,11 +136,41 @@ describe("questions (decision 1)", () => {
       batchId: 1,
       next: false,
       answers: [
-        { kind: "answer", questionId: 1, choices: [0] },
-        { kind: "answer", questionId: 2, choices: [0, 1], other: "a beekeeper" },
+        { kind: "answer", questionId: 1, choices: [1] },
+        { kind: "answer", questionId: 2, choices: [1], other: "a beekeeper" },
         { kind: "skip", questionId: 3, reason: "ask Puya" },
       ],
     });
+    expect(screen.getByText("No questions waiting")).toBeTruthy();
+  });
+
+  it("starts the next batch at its first question, not at the review", async () => {
+    const { t, s } = connected();
+    s.handle(batch(1, [question(1)]));
+    t.reply = (m) => {
+      if (m.type === "batch.answers") s.handle(batch(2, [question(2)])); // arrives right behind the submit
+      return m.type === "messages.history" ? { type: "messages", id: "m", replyTo: "x", entries: [] } : { type: "ok", id: "r", replyTo: "x" };
+    };
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("radio", { name: /Yes/ }));
+    await act(() => tick(10));
+    fireEvent.click(screen.getByRole("button", { name: "Submit and get next batch" }));
+    await act(() => tick(20));
+    expect(screen.getByText("Question 2?")).toBeTruthy();
+    expect(screen.queryByText("Review your answers")).toBeNull();
+  });
+
+  it("stops: sends what's answered and gives the rest back", async () => {
+    const { t, s } = connected();
+    s.handle(batch(4, [question(1), question(2)]));
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("radio", { name: /Maybe/ }));
+    await act(() => tick(10));
+    fireEvent.click(screen.getByRole("button", { name: "Stop here…" }));
+    expect(screen.getByText("Send the 1 you've handled and give the other 1 back, for later or for someone else?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop and send" }));
+    await act(() => tick(10));
+    expect(t.last("batch.answers")).toEqual({ type: "batch.answers", batchId: 4, next: false, stop: true, answers: [{ kind: "answer", questionId: 1, choices: [2] }] });
     expect(screen.getByText("No questions waiting")).toBeTruthy();
   });
 
@@ -231,5 +275,15 @@ describe("messages, owner and updates", () => {
     await show(fakeApi(old.s).api);
     expect(screen.getByText("Huddle needs an update")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Questions" })).toBeNull();
+  });
+
+  it("switches the theme in Settings (decision 15)", async () => {
+    const { s } = connected();
+    const { api, calls } = fakeApi(s);
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect((screen.getByRole("radio", { name: "Follow Windows" }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
+    expect(calls.find((c) => c.name === "setSettings")!.args[0]).toEqual({ theme: "dark" });
   });
 });

@@ -6,9 +6,9 @@ import { join } from "node:path";
 import type { AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WithoutId, ClientMessage } from "@huddle/protocol";
 import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
-import { defaultDraft, draftComplete, type Draft } from "./drafts.js";
+import { draftComplete, type Draft } from "./drafts.js";
 import { describeMissing, type ToolCheck } from "./requires.js";
-export { defaultDraft, describeDraft, draftComplete, type Draft } from "./drafts.js";
+export { describeDraft, draftComplete, type Draft } from "./drafts.js";
 import type { RunHandle, Workspace } from "./workspace.js";
 
 export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason?: string; online: { name: string; role: Role }[] };
@@ -254,8 +254,8 @@ export class Session {
         if (!b || b.batchId !== m.batchId) return;
         const old = b.questions.find((q) => q.id === m.question.id);
         const drafts = { ...b.drafts };
-        // New options make old choices meaningless: back to the recommendation.
-        if (old && JSON.stringify(old.options) !== JSON.stringify(m.question.options)) drafts[m.question.id] = defaultDraft(m.question);
+        // New options make old choices meaningless: the question needs answering again.
+        if (old && JSON.stringify(old.options) !== JSON.stringify(m.question.options)) delete drafts[m.question.id];
         const latest = m.question.clarifications.at(-1);
         if (latest?.reply) {
           this.notice(`The lead replied about Q${m.question.id}: ${latest.reply}`, "lead");
@@ -306,8 +306,12 @@ export class Session {
   private receiveBatch(m: Extract<HostMessage, { type: "batch" }>): void {
     const saved = this.loadDrafts();
     const restored = saved && saved.batchId === m.batchId ? saved.drafts : {};
+    // Nothing is chosen for the developer (client 0004 decision 13): only drafts they made are kept.
     const drafts: Record<number, Draft> = {};
-    for (const q of m.questions) drafts[q.id] = restored[q.id] ?? this.state.batch?.drafts[q.id] ?? defaultDraft(q);
+    for (const q of m.questions) {
+      const d = restored[q.id] ?? this.state.batch?.drafts[q.id];
+      if (d) drafts[q.id] = d;
+    }
     this.setBatch({ batchId: m.batchId, questions: m.questions, drafts });
   }
 
@@ -341,12 +345,7 @@ export class Session {
   async submit(next: boolean): Promise<boolean> {
     const b = this.state.batch;
     if (!b || !this.canSubmit()) return false;
-    const answers: AnswerInput[] = b.questions.map((q) => {
-      const d = b.drafts[q.id]!;
-      if (d.kind === "skip") return { kind: "skip", questionId: q.id, reason: d.reason.trim() };
-      if (d.kind === "pass") return { kind: "pass", questionId: q.id, ...(d.reason?.trim() ? { reason: d.reason.trim() } : {}) };
-      return { kind: "answer", questionId: q.id, choices: d.choices, ...(d.other?.trim() ? { other: d.other.trim() } : {}) };
-    });
+    const answers: AnswerInput[] = b.questions.map((q) => toInput(q.id, b.drafts[q.id]!));
     return this.run(async () => {
       await this.transport.request({ type: "batch.answers", batchId: b.batchId, answers, next });
       // The next batch (or batch.none) comes as its own message.
@@ -356,6 +355,26 @@ export class Session {
         this.saveDrafts(null);
       }
       this.notice(next ? "Submitted; getting the next batch…" : "Submitted.");
+      return true;
+    }, false);
+  }
+
+  /**
+   * "Stop here" (client 0004 decision 14): sends what's answered so far; the host gives the rest
+   * back to the available questions, for later or for someone else.
+   */
+  async stopBatch(): Promise<boolean> {
+    const b = this.state.batch;
+    if (!b) return false;
+    const answers = b.questions.filter((q) => draftComplete(q, b.drafts[q.id])).map((q) => toInput(q.id, b.drafts[q.id]!));
+    return this.run(async () => {
+      await this.transport.request({ type: "batch.answers", batchId: b.batchId, answers, next: false, stop: true });
+      if (this.state.batch?.batchId === b.batchId) {
+        this.set({ batch: null });
+        this.saveDrafts(null);
+      }
+      const back = b.questions.length - answers.length;
+      this.notice(`Stopped: ${answers.length} sent${back ? `, ${back} given back for later or for someone else` : ""}.`);
       return true;
     }, false);
   }
@@ -695,4 +714,11 @@ function stripBinary(diff: string): string {
     .split(/(?=^diff --git )/m)
     .filter((part) => !/^Binary files .* differ$|^GIT binary patch$/m.test(part))
     .join("");
+}
+
+/** A finished draft as the host takes it. */
+function toInput(questionId: number, d: Draft): AnswerInput {
+  if (d.kind === "skip") return { kind: "skip", questionId, reason: d.reason.trim() };
+  if (d.kind === "pass") return { kind: "pass", questionId, ...(d.reason?.trim() ? { reason: d.reason.trim() } : {}) };
+  return { kind: "answer", questionId, choices: d.choices, ...(d.other?.trim() ? { other: d.other.trim() } : {}) };
 }

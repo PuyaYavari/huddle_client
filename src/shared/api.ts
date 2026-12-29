@@ -7,6 +7,8 @@ import type { ToolCheck } from "../core/requires.js";
 
 export interface Settings {
   startWithWindows: boolean;
+  /** The look (client 0004 decision 15): follow Windows, or always light or dark. */
+  theme: "system" | "light" | "dark";
 }
 
 export interface UpdateProgress {
@@ -61,6 +63,7 @@ export interface HuddleApi {
   requestBatch(): Promise<void>;
   setDraft(questionId: number, draft: Draft): Promise<void>;
   submit(next: boolean): Promise<boolean>;
+  stopBatch(): Promise<boolean>;
   clarify(questionId: number, text: string): Promise<void>;
   collisionChoice(collisionId: number, choice: "mine" | "theirs" | "owner"): Promise<void>;
   collisionDecide(collisionId: number, decision: { answerId: number } | { text: string }): Promise<void>;
@@ -110,6 +113,7 @@ export const CALLS = [
   "requestBatch",
   "setDraft",
   "submit",
+  "stopBatch",
   "clarify",
   "collisionChoice",
   "collisionDecide",

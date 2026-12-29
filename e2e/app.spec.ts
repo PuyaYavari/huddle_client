@@ -107,15 +107,18 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     await expect(page.getByText("No questions waiting")).toBeVisible();
     await shot(page, "adrian-03-idle");
 
-    // Questions, step by step (decision 1)
+    // Questions, step by step (decisions 1, 13)
     desk.ask({ topic: "features/0008/README.md", text: "Which villager AI should guards use?", options: ["Patrol routes (Recommended)", "Stand at posts"], group: "g1" });
     desk.ask({ topic: "features/0008/README.md", text: "Which jobs should villagers have?", options: ["Farmer (Recommended)", "Smith", "Guard"], multiSelect: true, group: "g1" });
     await expect(page.getByText("2 questions waiting for you")).toBeVisible();
     await page.getByRole("button", { name: "Get next question batch" }).click();
     await expect(page.getByText("Which villager AI should guards use?")).toBeVisible();
-    await page.getByText("Stand at posts").click();
+    await expect(page.getByRole("tab", { name: "Review" })).toBeDisabled();
     await shot(page, "adrian-04-question-1");
-    await page.getByRole("button", { name: "Next" }).click();
+    // Choosing an option answers it and moves on (decision 13).
+    await page.getByText("Stand at posts").click();
+    await expect(page.getByText("Which jobs should villagers have?")).toBeVisible();
+    await page.getByText("Farmer").click();
     await page.getByText("Smith").click();
     await page.getByPlaceholder("Your own answer").fill("Also a beekeeper");
     await shot(page, "adrian-05-question-2");
