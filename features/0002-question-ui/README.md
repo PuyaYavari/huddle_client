@@ -49,3 +49,4 @@ Built 2026-12-29 with Ink 8 and React 19.
 ## Commits
 | Commit | Date | Release | Change |
 |---|---|---|---|
+| [7c07569](https://github.com/PuyaYavari/huddle_client/commit/7c07569fbf87e5a33abf81988ec5b07103670b59) | 2026-12-29 | – | Built: Ink screens, session with drafts, tests |
