@@ -1,6 +1,6 @@
 # Connection and identity (client)
 
-**Status:** Discussing (started 2026-12-29) · decided together with host 0001 Connection and protocol; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Agreed (2026-12-29; started 2026-12-29) · decided together with host 0001 Connection and protocol; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0001 Connection and protocol
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
@@ -22,13 +22,13 @@ To be discussed.
 | – | Shared decisions about the connection and protocol are in [host 0001](../../../host/features/0001-connection-and-protocol/README.md#decisions) | Decided together |
 
 ## Database
-To be discussed.
+No host store changes from the client. The client keeps its token in a user-only file in the user's config folder (host 0001 decision 13), and answers typed but not submitted, so a reconnect can restore them (decision 8).
 
 ## Open questions
-Kept in [host 0001](../../../host/features/0001-connection-and-protocol/README.md#open-questions) while the two are discussed together.
+None (discussed together with host 0001).
 
 ## Testing
-To be discussed.
+See host 0001 decision 14 (the same tests cover both sides).
 
 ## Implementation notes
 Not built yet.
