@@ -1,6 +1,6 @@
 # Connection and identity (client)
 
-**Status:** Discussing (started 2026-12-29) · **Project:** client (`client/`)
+**Status:** Discussing (started 2026-12-29) · decided together with host 0001 Connection and protocol; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0001 Connection and protocol
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
@@ -19,12 +19,13 @@ To be discussed.
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+| – | Shared decisions about the connection and protocol are in [host 0001](../../../host/features/0001-connection-and-protocol/README.md#decisions) | Decided together |
 
 ## Database
 To be discussed.
 
 ## Open questions
-1. To be raised in this feature's discussion.
+Kept in [host 0001](../../../host/features/0001-connection-and-protocol/README.md#open-questions) while the two are discussed together.
 
 ## Testing
 To be discussed.
