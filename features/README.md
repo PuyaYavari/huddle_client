@@ -4,7 +4,7 @@ One folder per feature, numbered in the order the features were started, like a 
 
 | # | Feature | Status | Started | Summary |
 |---|---|---|---|---|
-| 0001 | [Connection and identity](0001-connection-and-identity/README.md) | In progress | 2026-12-29 | Connecting to a host over Tailscale with an invite token, and showing the host’s state. |
+| 0001 | [Connection and identity](0001-connection-and-identity/README.md) | Done | 2026-12-29 | Connecting to a host over Tailscale with an invite token, and showing the host’s state. |
 | 0002 | [Question UI](0002-question-ui/README.md) | Agreed | 2026-12-29 | The terminal UI for batches. |
 | 0003 | [Command runner](0003-command-runner/README.md) | Agreed | 2026-12-29 | Running the host’s commands with the developer’s approval. |
 

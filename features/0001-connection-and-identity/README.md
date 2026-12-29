@@ -1,6 +1,6 @@
 # Connection and identity (client)
 
-**Status:** In progress (building since 2026-12-29; agreed 2026-12-29) · decided together with host 0001 Connection and protocol; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Done (2026-12-29; agreed and built 2026-12-29) · decided together with host 0001 Connection and protocol; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0001 Connection and protocol
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
