@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { Session } from "../src/session.js";
+import { Session } from "../src/core/session.js";
 import { batch, FakeTransport, question } from "./fakes.js";
 
 describe("session", () => {
@@ -81,18 +81,5 @@ describe("session", () => {
     };
     await s.submit(true);
     expect(s.getState().batch!.batchId).toBe(2);
-  });
-
-  it("formats owner commands", async () => {
-    const t = new FakeTransport();
-    const s = new Session(t);
-    t.reply = (m) =>
-      m.type === "queue.list"
-        ? { type: "queue", id: "q", replyTo: "x", questions: [{ id: 3, topic: "general", text: "Who?", state: "assigned", assignedTo: "Adrian", target: null, waitingSince: new Date().toISOString(), heldOn: [] }] }
-        : { type: "error", id: "e", code: "not_found", message: "no question 9" };
-    expect((await s.command("queue"))[0]).toMatch(/^Q3\s+assigned\s+with Adrian/);
-    await s.command("handon q3 Puya");
-    expect(t.last("question.handOn")).toEqual({ type: "question.handOn", questionId: 3, to: "Puya" });
-    expect(await s.command("handon x")).toEqual(["Usage: handon <question id> [name]"]);
   });
 });

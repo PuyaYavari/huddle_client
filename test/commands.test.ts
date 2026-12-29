@@ -1,12 +1,9 @@
 // Client 0003 tests: commands from the host (approve once / always / decline, a changed
-// command asks again, output, files, result, cancel, results kept while offline), recommended
-// changes, and the command screen.
-import { render } from "ink-testing-library";
-import React from "react";
+// command asks again, output, files, result, cancel, results kept while offline) and
+// recommended changes (the screens are tested in screens.test.tsx).
 import { describe, expect, it } from "vitest";
-import { Session } from "../src/session.js";
-import { App } from "../src/ui/App.js";
-import { command, FakeTransport, FakeWorkspace, KEY, MemoryAllowList, tick } from "./fakes.js";
+import { Session } from "../src/core/session.js";
+import { command, FakeTransport, FakeWorkspace, MemoryAllowList, tick } from "./fakes.js";
 
 function setup() {
   const t = new FakeTransport();
@@ -14,6 +11,7 @@ function setup() {
   const allow = new MemoryAllowList();
   const s = new Session(t, null, { workspace: ws, host: "ws://h/ws", allowList: allow });
   s.welcomed({ type: "welcome", id: "w", replyTo: "h", developer: { name: "Adrian", role: "developer" }, status: { state: "running", online: [] }, restore: {} });
+  t.sent.splice(0); // the history request after the welcome
   return { t, ws, allow, s };
 }
 
@@ -100,35 +98,3 @@ describe("commands (client 0003)", () => {
   });
 });
 
-describe("the command screen", () => {
-  it("shows the command, runs it with 1, takes a report while it runs and closes with Enter", async () => {
-    const { t, ws, s } = setup();
-    ws.hold = true;
-    const ui = render(<App session={s} />);
-    s.handle(command(1));
-    await tick();
-    let f = ui.lastFrame()!;
-    expect(f).toContain("The host asks you to run a command");
-    expect(f).toContain("gradlew runClient");
-    expect(f).toContain('Always allow "run-game"');
-    expect(f).toContain("try the urn");
-    ui.stdin.write("1");
-    await tick(60);
-    f = ui.lastFrame()!;
-    expect(f).toContain("Running");
-    expect(f).toContain("line 2");
-    ui.stdin.write("r");
-    await tick();
-    ui.stdin.write("the urn spins");
-    await tick();
-    ui.stdin.write(KEY.ctrlD);
-    await tick();
-    expect(t.last("command.report")).toEqual({ type: "command.report", commandId: 1, text: "the urn spins" });
-    ws.finish();
-    await tick(60);
-    expect(ui.lastFrame()).toContain("Finished with exit code 0");
-    ui.stdin.write(KEY.enter);
-    await tick();
-    expect(ui.lastFrame()).toContain("[s] Suggest my local changes");
-  });
-});

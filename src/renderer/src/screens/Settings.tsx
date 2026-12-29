@@ -1,0 +1,99 @@
+// Settings (client 0004 decision 8): the folder of your copy (open, move), start with Windows,
+// the checks of what the codebase needs (decision 12, rerun here), and leaving this host.
+import { useState } from "react";
+import type { Snapshot } from "../../../shared/api";
+import { api } from "../api";
+
+export function SettingsPage({ snap }: { snap: Snapshot }) {
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const s = snap.session!;
+  return (
+    <div className="stack">
+      <h1>Settings</h1>
+
+      <div className="card stack">
+        <h2>Your copy of the project</h2>
+        <p>
+          <code>{snap.folder}</code>
+        </p>
+        <div className="row">
+          <button onClick={() => void api().openFolder()}>Open folder</button>
+          <button
+            onClick={async () => {
+              const picked = await api().pickFolder(snap.folder ?? "");
+              if (!picked) return;
+              setMoveError(await api().moveFolder(picked));
+            }}
+          >
+            Move…
+          </button>
+        </div>
+        <p className="muted small">Moving takes effect from the next command. Move the old folder's contents there yourself to keep its build cache, or let Huddle fetch a fresh copy.</p>
+        {moveError && <div className="error">{moveError}</div>}
+      </div>
+
+      <div className="card stack">
+        <h2>Checks</h2>
+        <p className="muted">What {s.codebase ?? "the project"}'s commands need on this machine (from its huddle.json).</p>
+        {snap.checks === null ? (
+          <p className="muted">Not checked yet.</p>
+        ) : snap.checks.length === 0 ? (
+          <p>Nothing to check: the project doesn't ask for anything.</p>
+        ) : (
+          snap.checks.map((c) => (
+            <div key={c.tool} className="check">
+              <span>{c.ok ? "✅" : "❌"}</span>
+              <div>
+                <b>
+                  {c.tool} {c.need}
+                </b>{" "}
+                <span className="muted">{c.detail}</span>
+                {c.hint && <div className="small">{c.hint}</div>}
+              </div>
+            </div>
+          ))
+        )}
+        <div className="row">
+          <button
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              await api().runChecks();
+              setChecking(false);
+            }}
+          >
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
+      </div>
+
+      <div className="card stack">
+        <h2>Huddle</h2>
+        <label className="row">
+          <input type="checkbox" checked={snap.settings.startWithWindows} onChange={(e) => void api().setSettings({ startWithWindows: e.target.checked })} /> Start with Windows (in the tray)
+        </label>
+        <p className="muted small">Closing the window keeps Huddle connected in the tray; quit from the tray icon's menu.</p>
+        <p className="muted small">
+          Version {snap.appVersion}
+          {s.update.version ? ` · ${s.update.version} available` : ""}
+        </p>
+      </div>
+
+      <div className="card stack">
+        <h2>Leave this host</h2>
+        <p className="muted">Signs this computer out of {snap.host?.replace(/^ws:\/\/|\/ws$/g, "")}. Your copy of the project stays on disk. You need a new invite to come back.</p>
+        <div>
+          <button
+            className="danger"
+            onClick={() => {
+              if (confirm("Leave this host? You'll need a new invite to join again.")) void api().leaveHost();
+            }}
+          >
+            Leave host
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

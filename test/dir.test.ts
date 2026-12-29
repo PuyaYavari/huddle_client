@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { gitUrlFor, GitWorkspace, unusableDir } from "../src/workspace.js";
+import { gitUrlFor, GitWorkspace, unusableDir } from "../src/core/workspace.js";
 
 const address = "ws://100.82.74.117:7420/ws";
 const tmp = () => mkdtempSync(join(tmpdir(), "huddle-dir-"));

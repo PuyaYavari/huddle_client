@@ -1,0 +1,193 @@
+// The desktop app end to end (client 0004 decision 20): the built app against a real host on
+// localhost. Setup with a pasted invite message, a question batch step by step to the review
+// page and submit, a command with approval, live output and a report, the conversation with
+// the lead, the owner's invite and developer screens, the update banner. Screenshots of each
+// step go to test-results/screens.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
+import { AppReleases } from "../../host/server/dist/apps.js";
+import { CommandCenter, type CommandOutcome } from "../../host/server/dist/commands.js";
+import { Desk } from "../../host/server/dist/desk.js";
+import { Host } from "../../host/server/dist/host.js";
+import { Store } from "../../host/server/dist/store.js";
+import { inviteMessage } from "../src/core/invite.js";
+
+const client = resolve(import.meta.dirname, "..");
+const shots = join(client, "test-results", "screens");
+mkdirSync(shots, { recursive: true });
+const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+let base: string;
+let store: Store;
+let host: Host;
+let desk: Desk;
+let commands: CommandCenter;
+let apps: AppReleases;
+let address: string;
+
+test.beforeAll(async () => {
+  if (!existsSync(join(client, "out", "main", "index.cjs"))) throw new Error("build the app first: npm run build:app");
+  base = mkdtempSync(join(tmpdir(), "huddle-e2e-"));
+  const codebase = join(base, "SampleGame");
+  mkdirSync(codebase);
+  g(codebase, "init", "-q", "-b", "master");
+  g(codebase, "config", "user.email", "t@example.com");
+  g(codebase, "config", "user.name", "t");
+  writeFileSync(join(codebase, "README.md"), "# Sample game\n");
+  mkdirSync(join(codebase, "features", "0008"), { recursive: true });
+  writeFileSync(join(codebase, "features", "0008", "README.md"), "# 0008 Villagers\n");
+  writeFileSync(
+    join(codebase, "huddle.json"),
+    JSON.stringify({
+      commands: { "run-game": { run: `node -e "for (let i = 1; i <= 20; i++) setTimeout(() => console.log('tick ' + i), i * 150)"`, files: ["README.md"] } },
+      requires: { node: ">=18", java: ">=99" },
+    }),
+  );
+  g(codebase, "add", "-A");
+  g(codebase, "commit", "-qm", "sample");
+  store = new Store(":memory:");
+  desk = new Desk({ store, codebase });
+  apps = new AppReleases(join(base, "data"), { watchMs: 200 });
+  host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, app: apps });
+  commands = new CommandCenter({ store, codebase, dataDir: join(base, "data"), send: (id, m) => host.sendTo(id, m as never) });
+  host.use(commands);
+  const [bound] = await host.start();
+  address = `ws://127.0.0.1:${bound!.port}/ws`;
+});
+
+test.afterAll(async () => {
+  await host?.stop();
+  store?.close();
+});
+
+async function launch(name: string): Promise<{ app: ElectronApplication; page: Page }> {
+  const home = join(base, `${name}-config`);
+  const env = { ...process.env, HUDDLE_CLIENT_HOME: home, HUDDLE_USER_DATA: join(base, `${name}-userdata`), ELECTRON_RENDERER_URL: "" };
+  // HUDDLE_E2E_EXE=release/win-unpacked/Huddle.exe tries the packaged app instead, with git taken
+  // off its PATH, so it has to use the MinGit it brings (decision 13).
+  const exe = process.env.HUDDLE_E2E_EXE;
+  if (exe)
+    for (const k of Object.keys(env).filter((k) => k.toLowerCase() === "path"))
+      env[k] = env[k]!.split(";").filter((d) => !existsSync(join(d, "git.exe"))).join(";");
+  const app = await electron.launch(
+    exe
+      ? { executablePath: resolve(client, exe), args: [], env }
+      : { args: [client], cwd: client, env }, // the folder: Electron reads package.json (main, version) as the installed app does
+  );
+  const page = await app.firstWindow();
+  page.on("pageerror", (e) => console.log(`[${name} window error]`, e.message, e.stack?.split("\n").slice(0, 6).join(" | ")));
+  page.on("console", (m) => m.type() === "error" && console.log(`[${name} console]`, m.text()));
+  await page.setViewportSize({ width: 1100, height: 760 });
+  return { app, page };
+}
+
+const shot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
+
+async function join_(page: Page, name: string, role: "owner" | "developer") {
+  const { code, invite } = store.createInvite({ name, role }, new Date());
+  await expect(page.getByRole("heading", { name: "Welcome to Huddle" })).toBeVisible();
+  await page.getByPlaceholder(/Join Huddle/).fill(inviteMessage(address, code, invite.expiresAt));
+  await expect(page.getByPlaceholder("Code", { exact: true })).toHaveValue(code);
+  await shot(page, `${name}-01-setup-invite`);
+  await page.getByRole("button", { name: "Next" }).click();
+  const folder = page.locator(".setup input[type=text]");
+  await folder.fill(join(base, `${name}-copy`));
+  await shot(page, `${name}-02-setup-folder`);
+  await page.getByRole("button", { name: "Join" }).click();
+  await expect(page.locator(".brand")).toContainText("SampleGame");
+}
+
+test("a developer: setup, questions, a command, messages, an update", async () => {
+  const { app, page } = await launch("adrian");
+  try {
+    await join_(page, "Adrian", "developer");
+    await expect(page.getByText("No questions waiting")).toBeVisible();
+    await shot(page, "adrian-03-idle");
+
+    // Questions, step by step (decision 1)
+    desk.ask({ topic: "features/0008/README.md", text: "Which villager AI should guards use?", options: ["Patrol routes (Recommended)", "Stand at posts"], group: "g1" });
+    desk.ask({ topic: "features/0008/README.md", text: "Which jobs should villagers have?", options: ["Farmer (Recommended)", "Smith", "Guard"], multiSelect: true, group: "g1" });
+    await expect(page.getByText("2 questions waiting for you")).toBeVisible();
+    await page.getByRole("button", { name: "Get next question batch" }).click();
+    await expect(page.getByText("Which villager AI should guards use?")).toBeVisible();
+    await page.getByText("Stand at posts").click();
+    await shot(page, "adrian-04-question-1");
+    await page.getByRole("button", { name: "Next" }).click();
+    await page.getByText("Smith").click();
+    await page.getByPlaceholder("Your own answer").fill("Also a beekeeper");
+    await shot(page, "adrian-05-question-2");
+    await page.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByRole("heading", { name: "Review your answers" })).toBeVisible();
+    await shot(page, "adrian-06-review");
+    await page.getByRole("button", { name: "Submit", exact: true }).click();
+    await expect(page.getByText("No questions waiting")).toBeVisible();
+    const answers = store.db.prepare("SELECT summary FROM answers ORDER BY id").all() as { summary: string }[];
+    expect(answers.map((a) => a.summary)).toEqual([expect.stringContaining("Stand at posts"), expect.stringMatching(/Farmer.*Smith.*beekeeper/)]);
+
+    // A command with approval, live output and a report (decision 3), with the requires warning (decision 12)
+    const outcome = new Promise<CommandOutcome>((done) => commands.once("outcome", done));
+    const reported = new Promise<string>((done) => commands.once("report", (r: { text: string }) => done(r.text)));
+    await commands.send({ developer: "Adrian", command: "run-game", why: "Try the new guards", askedBy: "lead" });
+    await expect(page.getByRole("heading", { name: 'The host wants to run "run-game"' })).toBeVisible();
+    await expect(page.getByText("This machine is missing what the command needs")).toBeVisible();
+    await shot(page, "adrian-07-command-asks");
+    await page.getByRole("button", { name: "Run once" }).click();
+    await expect(page.locator(".output")).toContainText("tick 3", { timeout: 30_000 });
+    await page.getByPlaceholder(/the new block shows/).fill("The guards patrol, looks good");
+    await page.getByRole("button", { name: "Send report" }).click();
+    await shot(page, "adrian-08-command-running");
+    expect(await reported).toBe("The guards patrol, looks good");
+    const result = await outcome;
+    expect(result.exitCode).toBe(0);
+    expect(result.files.some((f) => f.endsWith("README.md"))).toBe(true);
+    await expect(page.getByText("History")).toBeVisible();
+    await shot(page, "adrian-09-command-history");
+
+    // The conversation with the lead (decisions 5, 10)
+    await page.getByRole("button", { name: "Messages" }).click();
+    await page.getByPlaceholder(/Write to the lead/).fill("Should guards sleep at night?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.locator(".bubble.me").last()).toContainText("Should guards sleep at night?");
+    const msg = store.messageHistory(store.developerByName("Adrian")!.id).find((e) => e.kind === "message")!;
+    desk.replyMessage(msg.ref, "Yes, in their guard house.");
+    await expect(page.locator(".bubble.lead").last()).toContainText("in their guard house");
+    await shot(page, "adrian-10-messages");
+
+    // An update offered by the host (decision 9)
+    const rel = join(base, "release");
+    mkdirSync(rel, { recursive: true });
+    writeFileSync(join(rel, "Huddle-Setup-9.9.9.exe"), "x");
+    writeFileSync(join(rel, "latest.yml"), "version: 9.9.9\npath: Huddle-Setup-9.9.9.exe\n");
+    apps.publish(rel);
+    await expect(page.getByText("Huddle 9.9.9 is available")).toBeVisible({ timeout: 10_000 });
+    await shot(page, "adrian-11-update");
+
+    // Settings: the checks (decision 12)
+    await page.getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByText(/java >=99/)).toBeVisible();
+    await shot(page, "adrian-12-settings");
+  } finally {
+    await app.close();
+  }
+});
+
+test("the owner: invites and developers", async () => {
+  const { app, page } = await launch("puya");
+  try {
+    await join_(page, "Puya", "owner");
+    await page.getByRole("button", { name: "Owner" }).click();
+    await page.getByRole("button", { name: "Invites" }).click();
+    await page.getByPlaceholder("Their name").fill("Sam");
+    await page.getByRole("button", { name: "Create invite" }).click();
+    await expect(page.locator("pre.context")).toContainText("Code:");
+    await shot(page, "puya-01-invite");
+    await page.getByRole("button", { name: "Developers" }).click();
+    await expect(page.getByRole("row", { name: /Puya owner online/ })).toBeVisible();
+    await shot(page, "puya-02-developers");
+  } finally {
+    await app.close();
+  }
+});

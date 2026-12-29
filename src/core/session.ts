@@ -3,9 +3,12 @@
 // them, host 0001 decision 8), collisions, the lead's replies and notices. No UI code here.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AnswerInput, HostMessage, QuestionView, Role, WithoutId, ClientMessage } from "@huddle/protocol";
+import type { AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WithoutId, ClientMessage } from "@huddle/protocol";
 import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
+import { defaultDraft, draftComplete, type Draft } from "./drafts.js";
+import { describeMissing, type ToolCheck } from "./requires.js";
+export { defaultDraft, describeDraft, draftComplete, type Draft } from "./drafts.js";
 import type { RunHandle, Workspace } from "./workspace.js";
 
 export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason?: string; online: { name: string; role: Role }[] };
@@ -19,6 +22,13 @@ export interface CommandState {
   phase: "asking" | "preparing" | "running" | "sending" | "done";
   /** The last lines of output, for the screen. */
   lines: string[];
+  /** The whole output for the app's Commands section (capped at OUTPUT_LINES lines; client 0004 decision 3). */
+  output: string[];
+  /** What the codebase needs that this machine lacks, checked when the command arrives (client 0004 decision 12). */
+  missing?: string[];
+  receivedAt: string;
+  finishedAt?: string;
+  exitCode?: number | null;
   /** Set when the command text changed since it was always allowed (host 0004 decision 8). */
   changedFrom?: string;
   result?: string;
@@ -31,12 +41,6 @@ export interface AllowList {
   changedSinceAllowed(host: string, name: string | undefined, run: string): string | null;
 }
 
-/** How the developer handles one question; the recommended option is pre-selected (client 0002 decision 1). */
-export type Draft =
-  | { kind: "answer"; choices: number[]; other?: string }
-  | { kind: "skip"; reason: string }
-  | { kind: "pass"; reason?: string };
-
 export interface BatchState {
   batchId: number;
   questions: QuestionView[];
@@ -48,6 +52,16 @@ export interface Notice {
   text: string;
   kind: "info" | "lead" | "warn";
 }
+
+/** A recommended change this client sent, with its outcome when it comes (client 0004 decision 4). */
+export interface RecommendationRecord {
+  id: number | null;
+  note: string;
+  sentAt: string;
+  outcome?: { accepted: boolean; reason: string; commit?: string };
+}
+
+export const OUTPUT_LINES = 5000;
 
 export interface SessionState {
   connection: "connecting" | "connected" | "offline" | "refused";
@@ -64,6 +78,16 @@ export interface SessionState {
   commands: CommandState[];
   notices: Notice[];
   busy: boolean;
+  /** The codebase's name, from the welcome (host 0005). */
+  codebase: string | null;
+  /** What the codebase's commands need, from the welcome (client 0004 decision 12). */
+  requires: Record<string, string>;
+  /** A newer app the host offers, and whether it's required (protocol major differs; client 0004 decision 9). */
+  update: { version: string | null; required: boolean };
+  /** The conversation with the lead (client 0004 decisions 5, 10). */
+  history: HistoryEntry[];
+  /** Recommended changes sent from this machine. */
+  recommendations: RecommendationRecord[];
 }
 
 /** What the session needs from the connection; the tests use a fake. */
@@ -79,27 +103,20 @@ export interface SessionOptions {
   /** The host's address, for the allow-list. */
   host?: string;
   allowList?: AllowList;
+  /** This app's version, to compare with the one the host offers. */
+  appVersion?: string;
+  /** Checks what a command needs (client 0004 decision 12); without it nothing is checked. */
+  checkRequires?: (requires: Record<string, string>) => Promise<ToolCheck[]>;
+  /** Where the recommendations sent from here are remembered; null keeps them in memory. */
+  recommendationsFile?: string | null;
 }
 
-export function defaultDraft(q: QuestionView): Draft {
-  return { kind: "answer", choices: [0] };
-}
-
-/** A draft that can be submitted as it is. */
-export function draftComplete(q: QuestionView, d: Draft | undefined): boolean {
-  if (!d) return false;
-  if (d.kind === "skip") return d.reason.trim().length > 0;
-  if (d.kind === "pass") return true;
-  return d.choices.length > 0 || (d.other?.trim().length ?? 0) > 0;
-}
-
-export function describeDraft(q: QuestionView, d: Draft | undefined): string {
-  if (!d) return "not answered";
-  if (d.kind === "skip") return `skip: ${d.reason || "(reason needed)"}`;
-  if (d.kind === "pass") return `ask someone else${d.reason ? `: ${d.reason}` : ""}`;
-  const parts = d.choices.map((c) => q.options[c]?.label ?? "?");
-  if (d.other) parts.push(`Other: ${d.other.replace(/\n/g, " / ")}`);
-  return parts.join("; ") || "nothing chosen";
+/** Whether version a ("1.2.3") is newer than b. */
+export function newerVersion(a: string, b: string): boolean {
+  const x = a.split(/[.-]/).map((n) => Number.parseInt(n, 10) || 0);
+  const y = b.split(/[.-]/).map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
 }
 
 export class Session {
@@ -114,6 +131,11 @@ export class Session {
     commands: [],
     notices: [],
     busy: false,
+    codebase: null,
+    requires: {},
+    update: { version: null, required: false },
+    history: [],
+    recommendations: [],
   };
   private listeners = new Set<() => void>();
 
@@ -126,7 +148,9 @@ export class Session {
     /** Where drafts are kept, per host; null keeps them in memory only. */
     private readonly draftFile: string | null = null,
     private readonly options: SessionOptions = {},
-  ) {}
+  ) {
+    this.state = { ...this.state, recommendations: this.loadRecommendations() };
+  }
 
   static draftFileFor(address: string): string {
     return join(configDir(), "drafts", `${address.replace(/[^a-z0-9]+/gi, "_")}.json`);
@@ -154,8 +178,37 @@ export class Session {
   // ---- connection events -------------------------------------------------------
 
   welcomed(w: Extract<HostMessage, { type: "welcome" }>): void {
-    this.set({ connection: "connected", me: w.developer, status: w.status, retryInMs: undefined });
+    this.set({
+      connection: "connected",
+      me: w.developer,
+      status: w.status,
+      retryInMs: undefined,
+      codebase: w.codebase ?? null,
+      requires: w.requires ?? {},
+      update: { version: this.offered(w.app?.version), required: false },
+    });
     void this.flushUnsent();
+    void this.refreshHistory();
+  }
+
+  /** The offered version if it's newer than this app, else null. */
+  private offered(version: string | undefined): string | null {
+    return version && this.options.appVersion && newerVersion(version, this.options.appVersion) ? version : null;
+  }
+
+  /** The host refused because this app is too old: only the update is left (client 0004 decision 9). */
+  mustUpdate(): void {
+    this.set({ update: { ...this.state.update, required: true } });
+  }
+
+  /** Loads the conversation with the lead from the host (client 0004 decision 10). */
+  async refreshHistory(): Promise<void> {
+    try {
+      const r = await this.transport.request({ type: "messages.history" });
+      if (r.type === "messages") this.set({ history: r.entries });
+    } catch {
+      // an older host, or offline: the notices still show replies
+    }
   }
 
   disconnected(retryInMs: number): void {
@@ -165,6 +218,13 @@ export class Session {
 
   refused(message: string): void {
     this.set({ connection: "refused", refusedMessage: message });
+  }
+
+  /** Forgets the commands that finished (the Commands section's history keeps the last ones). */
+  clearFinishedCommands(keep = 20): void {
+    const done = this.state.commands.filter((c) => c.phase === "done");
+    const drop = new Set(done.slice(0, Math.max(0, done.length - keep)).map((c) => c.msg.commandId));
+    if (drop.size) this.set({ commands: this.state.commands.filter((c) => !drop.has(c.msg.commandId)) });
   }
 
   /** Every message from the host that isn't a reply to a request. */
@@ -197,14 +257,24 @@ export class Session {
         // New options make old choices meaningless: back to the recommendation.
         if (old && JSON.stringify(old.options) !== JSON.stringify(m.question.options)) drafts[m.question.id] = defaultDraft(m.question);
         const latest = m.question.clarifications.at(-1);
-        if (latest?.reply) this.notice(`The lead replied about Q${m.question.id}: ${latest.reply}`, "lead");
+        if (latest?.reply) {
+          this.notice(`The lead replied about Q${m.question.id}: ${latest.reply}`, "lead");
+          void this.refreshHistory();
+        }
         this.setBatch({ ...b, drafts, questions: b.questions.map((q) => (q.id === m.question.id ? m.question : q)) });
         return;
       }
       case "clarification.reply":
+        void this.refreshHistory();
         return this.notice(`The lead replied about Q${m.questionId} ("${short(m.text)}"): ${m.reply}`, "lead");
       case "lead.reply":
+        void this.refreshHistory();
         return this.notice(`The lead replied to "${short(m.message)}": ${m.reply}`, "lead");
+      case "app.available": {
+        const version = this.offered(m.version);
+        if (version) this.notice(`Huddle ${version} is available.`);
+        return this.set({ update: { ...this.state.update, version } });
+      }
       case "collision":
         return this.set({ collisions: [...this.state.collisions.filter((c) => c.collisionId !== m.collisionId), m] });
       case "command":
@@ -218,6 +288,7 @@ export class Session {
         return;
       }
       case "recommendation.outcome":
+        this.recordOutcome(m.recommendationId, { accepted: m.accepted, reason: m.reason, ...(m.commit ? { commit: m.commit } : {}) });
         return this.notice(
           m.accepted
             ? `Your recommendation ${m.recommendationId} was taken${m.commit ? ` (${m.commit.slice(0, 7)})` : ""}: ${m.reason}`
@@ -298,6 +369,7 @@ export class Session {
       const questions = b.questions.map((q) => (q.id === questionId ? { ...q, clarifications: [...q.clarifications, { id: -Date.now(), text, reply: null }] } : q));
       this.setBatch({ ...(this.state.batch ?? b), questions });
       this.notice(`Asked the lead about Q${questionId}; the timer waits for the reply.`);
+      void this.refreshHistory();
     });
   }
 
@@ -306,6 +378,7 @@ export class Session {
     await this.run(async () => {
       await this.transport.request({ type: "lead.message", text, ...(questionId ? { questionId } : {}) });
       this.notice("Message sent to the lead.");
+      void this.refreshHistory();
     });
   }
 
@@ -343,8 +416,26 @@ export class Session {
       return;
     }
     const changedFrom = this.allowList.changedSinceAllowed(host, m.name, m.run) ?? undefined;
-    this.set({ commands: [...this.state.commands, { msg: m, phase: "asking", lines: [], ...(changedFrom ? { changedFrom } : {}) }] });
+    this.clearFinishedCommands();
+    this.set({
+      commands: [...this.state.commands, { msg: m, phase: "asking", lines: [], output: [], receivedAt: new Date().toISOString(), ...(changedFrom ? { changedFrom } : {}) }],
+    });
+    void this.checkThenMaybeRun(m, host);
+  }
+
+  /** Checks what the command needs first; an always-allowed command only runs by itself when nothing is missing. */
+  private async checkThenMaybeRun(m: CommandMsg, host: string): Promise<void> {
+    let missing: string[] = [];
+    if (m.requires && this.options.checkRequires) {
+      try {
+        missing = describeMissing(await this.options.checkRequires(m.requires));
+      } catch {
+        missing = [];
+      }
+      if (missing.length) this.updateCommand(m.commandId, { missing });
+    }
     if (this.allowList.isAllowed(host, m.name, m.run)) {
+      if (missing.length) return this.notice(`"${m.name}" is always allowed, but this machine is missing: ${missing.join(" ")} Run it anyway or decline.`, "warn");
       this.notice(`Running "${m.name}" (always allowed).`);
       void this.decideCommand(m.commandId, "always");
     }
@@ -400,7 +491,10 @@ export class Session {
       partial = parts.pop() ?? "";
       tail.push(...parts);
       if (tail.length > 200) tail.splice(0, tail.length - 200);
-      this.updateCommand(id, { lines: [...tail, ...(partial ? [partial] : [])].slice(-12) });
+      const c = this.commandOf(id);
+      const output = [...(c?.output ?? []), ...parts];
+      if (output.length > OUTPUT_LINES) output.splice(0, output.length - OUTPUT_LINES);
+      this.updateCommand(id, { lines: [...tail, ...(partial ? [partial] : [])].slice(-12), output });
     });
     this.runs.set(id, handle);
     const r = await handle.done;
@@ -423,6 +517,12 @@ export class Session {
       ...(r.error ? { error: r.error } : {}),
     });
     const summary = r.error === "cancelled" ? "Stopped." : r.error ? r.error : `Finished with exit code ${r.exitCode}.`;
+    const done = this.commandOf(id);
+    this.updateCommand(id, {
+      ...(partial && done ? { output: [...done.output, partial].slice(-OUTPUT_LINES) } : {}),
+      finishedAt: new Date().toISOString(),
+      exitCode: r.exitCode,
+    });
     this.updateCommand(id, { phase: "done", result: `${summary}${files.length ? ` Sent ${files.length} file(s).` : ""}${skipped.length ? ` Not sent: ${skipped.map((s) => s.path).join(", ")}.` : ""}` });
   }
 
@@ -471,6 +571,7 @@ export class Session {
       if (!binaryFree.trim()) return this.notice("Only binary files changed; they can't be recommended. Describe them to the lead instead.", "warn");
       const reply = await this.transport.request({ type: "recommendation", base: d.base, diff: binaryFree, note: fullNote });
       const ref = reply.type === "ok" ? reply.ref : undefined;
+      this.setRecommendations([...this.state.recommendations, { id: ref ?? null, note, sentAt: new Date().toISOString() }]);
       this.notice(`Recommendation${ref ? ` ${ref}` : ""} sent; the builder will look at it.${d.binary.length ? ` Binary files left out: ${d.binary.join(", ")}.` : ""}`);
     });
   }
@@ -494,69 +595,49 @@ export class Session {
     });
   }
 
-  /** Owner (and status) commands typed on the owner screen; returns lines to show. */
-  async command(line: string): Promise<string[]> {
-    const words = line.trim().split(/\s+/).filter(Boolean);
-    const [cmd = "", ...rest] = words;
-    const req = async (m: WithoutId<ClientMessage>) => {
-      try {
-        return await this.transport.request(m);
-      } catch (e) {
-        return { error: (e as Error).message };
-      }
-    };
-    const out = (r: HostMessage | { error: string }, f: (m: HostMessage) => string[]): string[] => ("error" in r ? [`Couldn't: ${r.error}`] : f(r));
-    switch (cmd.toLowerCase()) {
-      case "":
-        return [];
-      case "help":
-        return OWNER_HELP.split("\n");
-      case "status": {
-        const s = this.state.status;
-        return [s ? `host ${s.state}${s.reason ? ` (${s.reason})` : ""} | online: ${s.online.map((d) => d.name).join(", ")}` : "Not connected."];
-      }
-      case "invite": {
-        const forIdx = rest.indexOf("--for");
-        const m: WithoutId<ClientMessage> =
-          forIdx >= 0
-            ? { type: "invite.create", forDeveloper: rest[forIdx + 1] ?? "" }
-            : { type: "invite.create", name: rest.filter((w) => w !== "--owner").join(" "), role: rest.includes("--owner") ? "owner" : "developer" };
-        return out(await req(m), (r) =>
-          r.type === "invite.code"
-            ? [`Invite code for ${r.developer}${r.newDevice ? " (new device)" : ""}: ${r.code}`, `Single use; expires ${new Date(r.expiresAt).toLocaleString()}.`, `They run: huddle join <this host's Tailscale address> ${r.code}`]
-            : [],
-        );
-      }
-      case "revoke":
-        return out(await req({ type: "developer.revoke", developer: rest.join(" ") }), () => [`${rest.join(" ")} is revoked.`]);
-      case "developers":
-        return out(await req({ type: "developers.list" }), (r) =>
-          r.type === "developers" ? r.developers.map((d) => `${d.name}  ${d.role}  ${d.revoked ? "revoked" : d.online ? "online" : d.lastSeenAt ? `last seen ${new Date(d.lastSeenAt).toLocaleString()}` : "never connected"}`) : [],
-        );
-      case "queue":
-        return out(await req({ type: "queue.list" }), (r) =>
-          r.type === "queue"
-            ? r.questions.length
-              ? r.questions.map((q) => {
-                  const who = q.assignedTo ? `with ${q.assignedTo}` : q.target ? `kept for ${q.target}` : q.heldOn.length ? `held on ${q.heldOn.map((h) => `Q${h}`).join(", ")}` : "waiting";
-                  return `Q${q.id}  ${q.state.padEnd(8)} ${who.padEnd(18)} since ${new Date(q.waitingSince).toLocaleTimeString()}  ${q.topic}: ${short(q.text, 60)}`;
-                })
-              : ["No open questions."]
-            : [],
-        );
-      case "handon": {
-        const id = Number((rest[0] ?? "").replace(/^q/i, ""));
-        if (!id) return ["Usage: handon <question id> [name]"];
-        const to = rest.slice(1).join(" ");
-        return out(await req({ type: "question.handOn", questionId: id, ...(to ? { to } : {}) }), () => [`Q${id} handed on${to ? ` to ${to}` : " (back to routing)"}.`]);
-      }
-      case "activity":
-        return out(await req({ type: "activity.list", limit: Number(rest[0]) || 20 }), (r) =>
-          r.type === "activity" ? r.entries.reverse().map((e) => `${new Date(e.at).toLocaleTimeString()}  ${e.kind.padEnd(16)} ${e.developer ?? ""}${e.questionId ? ` Q${e.questionId}` : ""}  ${short(e.text, 70)}`) : [],
-        );
-      default:
-        return [`Unknown command "${cmd}". Type help.`];
+  /** Owner requests from the app's Owner section (client 0004 decision 6): the reply, or an error. */
+  async ownerRequest(message: WithoutId<ClientMessage>): Promise<HostMessage | { error: string }> {
+    const allowed = ["invite.create", "developer.revoke", "developers.list", "queue.list", "question.handOn", "activity.list", "jobs.list", "job.cancel"];
+    if (!allowed.includes(message.type)) return { error: `not an owner request: ${message.type}` };
+    try {
+      return await this.transport.request(message);
+    } catch (e) {
+      return { error: (e as Error).message };
     }
+  }
+
+  // ---- recommendations sent from here (client 0004 decision 4) -----------------------
+
+  private recordOutcome(id: number, outcome: NonNullable<RecommendationRecord["outcome"]>): void {
+    const list = this.state.recommendations;
+    const known = list.some((r) => r.id === id);
+    this.setRecommendations(known ? list.map((r) => (r.id === id ? { ...r, outcome } : r)) : [...list, { id, note: "(sent earlier)", sentAt: new Date().toISOString(), outcome }]);
+  }
+
+  private setRecommendations(recommendations: RecommendationRecord[]): void {
+    this.set({ recommendations });
+    const file = this.options.recommendationsFile;
+    if (!file) return;
+    try {
+      mkdirSync(join(file, ".."), { recursive: true });
+      writeFileSync(file, JSON.stringify(recommendations.slice(-100), null, 2), { mode: 0o600 });
+    } catch {
+      // a convenience; never fail on it
+    }
+  }
+
+  private loadRecommendations(): RecommendationRecord[] {
+    const file = this.options.recommendationsFile;
+    if (!file || !existsSync(file)) return [];
+    try {
+      return JSON.parse(readFileSync(file, "utf8")) as RecommendationRecord[];
+    } catch {
+      return [];
+    }
+  }
+
+  static recommendationsFileFor(address: string): string {
+    return join(configDir(), "recommendations", `${address.replace(/[^a-z0-9]+/gi, "_")}.json`);
   }
 
   private async run<T>(f: () => Promise<T>, fallback?: T): Promise<T> {

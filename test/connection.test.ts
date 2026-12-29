@@ -6,8 +6,8 @@ import { PROTOCOL_VERSION } from "@huddle/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Host } from "../../host/server/dist/host.js";
 import { Store } from "../../host/server/dist/store.js";
-import { forgetHost, loadConfig, normalizeAddress, rememberHost } from "../src/config.js";
-import { Connection } from "../src/connection.js";
+import { forgetHost, loadConfig, normalizeAddress, rememberHost } from "../src/core/config.js";
+import { Connection } from "../src/core/connection.js";
 
 let store: Store;
 let host: Host;

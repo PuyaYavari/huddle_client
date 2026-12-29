@@ -24,9 +24,14 @@ export interface Workspace {
   diff(): Promise<{ base: string; diff: string; binary: string[] }>;
 }
 
+/** The app's bundled MinGit when it sets HUDDLE_GIT (client 0004 decision 13), else git on the PATH. */
+export function gitBinary(): string {
+  return process.env.HUDDLE_GIT || "git";
+}
+
 function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
-    const p = spawn("git", args, { cwd, windowsHide: true, env: { ...process.env, ...env } });
+    const p = spawn(gitBinary(), args, { cwd, windowsHide: true, env: { ...process.env, ...env } });
     let out = "";
     p.stdout.on("data", (d: Buffer) => (out += d.toString()));
     p.stderr.on("data", (d: Buffer) => (out += d.toString()));

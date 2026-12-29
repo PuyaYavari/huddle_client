@@ -1,6 +1,6 @@
 import type { ClientMessage, HostMessage, QuestionView, WithoutId } from "@huddle/protocol";
-import type { AllowList, Transport } from "../src/session.js";
-import type { RunHandle, Workspace } from "../src/workspace.js";
+import type { AllowList, Transport } from "../src/core/session.js";
+import type { RunHandle, Workspace } from "../src/core/workspace.js";
 
 /** Records requests; replies come from a handler the test sets. */
 export class FakeTransport implements Transport {
@@ -35,8 +35,6 @@ export function batch(batchId: number, questions: QuestionView[]): Extract<HostM
 }
 
 export const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
-
-export const KEY = { up: "\u001B[A", down: "\u001B[B", right: "\u001B[C", left: "\u001B[D", enter: "\r", esc: "\u001B", ctrlD: "\u0004", back: "\u007F" };
 
 /** A workspace that records what it was asked and runs nothing real. */
 export class FakeWorkspace implements Workspace {
