@@ -3,7 +3,7 @@
 What each developer runs to connect to a host: shows questions, sends answers, and runs the commands the host asks for, sending back the results. Never talks to Claude and needs no Claude account. Product goal, architecture, settled decisions and how we work (including the development process): see the workspace root `../CLAUDE.md`. Feature logs (decisions, reasons, scenarios, commits): `features/`. Related projects (siblings of this folder): `../host`: the central agent the client connects to.
 
 ## Status
-0001 Connection and identity and 0002 Question UI are Done (2026-12-29). 0003 Command runner is built and tested end to end (In progress until a developer runs a command on PuyaCraft from another machine).
+0001 Connection and identity and 0002 Question UI are Done (2026-12-29). 0003 Command runner is Done too (2026-12-29; Adrian ran `run-game` on PuyaCraft from his own PC).
 
 ## Stack
 TypeScript (ESM, strict, JSX) CLI on **Node 24 or newer**, `ws`, Ink 8 + React 19, Vitest with ink-testing-library. The protocol schemas come from `../host/protocol` (local-path dependency): build the host first. Later maybe a web or VS Code client.

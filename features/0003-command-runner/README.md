@@ -1,6 +1,6 @@
 # Command runner (client)
 
-**Status:** In progress (agreed 2026-12-30; started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Done (2026-12-29; agreed 2026-12-30; started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0004 Git, builds and commands
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
@@ -41,6 +41,15 @@ Built 2026-12-29, with host 0004.
   - Idle screen: [s] suggests the local changes as a recommended change.
   - Commands show before collisions and batches; approvals come first.
 - **Tests:** `commands.test.tsx` (6): once / always / changed text / one-off, decline, stash notice and host cancel, result kept while offline, recommend and outcome, and the screen.
+
+## Live try (2026-12-29)
+Adrian's first real try, from his own Windows PC over Tailscale (his machine on his own Tailscale account, Puya's PC shared with him). The host ran on PuyaCraft with `--lead-console`; `cmd Adrian run-game` was sent twice.
+- Command 1: approved once, his client cloned PuyaCraft and the `mod` submodule from the host, ran `gradlew runClient`; it failed in seconds ("Gradle requires JVM 17 or later ... configured to use JVM 8"): his machine only had Java 8. The failure and output came back as they should. He installed JDK 21 and restarted the client (it passes its environment to commands).
+- Command 2: approved once; built and started Minecraft with Puya Craft 26.3-0.1.0 loaded, created a world; he closed it; exit 0 after 1 min 6 s, output and `run/logs/latest.log` (14 KB) back on the host.
+- Also the first join from a second computer (the plan item from host 0001 / client 0001).
+- Setup snags on his side, none in Huddle: npm not on PATH after installing Node (added `C:\Program Files\nodejs` to his user PATH), Tailscale on a separate account (fixed by sharing Puya's machine), Java 8.
+
+Puya confirmed it and marked the feature Done (2026-12-29).
 
 ## Commits
 | Commit | Date | Release | Change |

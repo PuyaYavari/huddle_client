@@ -6,6 +6,6 @@ One folder per feature, numbered in the order the features were started, like a 
 |---|---|---|---|---|
 | 0001 | [Connection and identity](0001-connection-and-identity/README.md) | Done | 2026-12-29 | Connecting to a host over Tailscale with an invite token, and showing the host’s state. |
 | 0002 | [Question UI](0002-question-ui/README.md) | Done | 2026-12-29 | The terminal UI for batches. |
-| 0003 | [Command runner](0003-command-runner/README.md) | In progress | 2026-12-29 | Running the host’s commands with the developer’s approval. |
+| 0003 | [Command runner](0003-command-runner/README.md) | Done | 2026-12-29 | Running the host’s commands with the developer’s approval. |
 
 Product-wide decisions: `../../CLAUDE.md`. Product features: `../../features/`.
