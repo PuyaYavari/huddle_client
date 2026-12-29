@@ -4,11 +4,32 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AnswerInput, HostMessage, QuestionView, Role, WithoutId, ClientMessage } from "@huddle/protocol";
+import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
+import type { RunHandle, Workspace } from "./workspace.js";
 
 export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason?: string; online: { name: string; role: Role }[] };
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
+export type CommandMsg = Extract<HostMessage, { type: "command" }>;
+
+/** A command from the host and how far it got (client 0003). */
+export interface CommandState {
+  msg: CommandMsg;
+  phase: "asking" | "preparing" | "running" | "sending" | "done";
+  /** The last lines of output, for the screen. */
+  lines: string[];
+  /** Set when the command text changed since it was always allowed (host 0004 decision 8). */
+  changedFrom?: string;
+  result?: string;
+}
+
+/** The allow-list, injectable for tests. */
+export interface AllowList {
+  isAllowed(host: string, name: string | undefined, run: string): boolean;
+  allow(host: string, name: string, run: string): void;
+  changedSinceAllowed(host: string, name: string | undefined, run: string): string | null;
+}
 
 /** How the developer handles one question; the recommended option is pre-selected (client 0002 decision 1). */
 export type Draft =
@@ -39,6 +60,8 @@ export interface SessionState {
   collisions: CollisionMsg[];
   /** Outward steps the host's Claude asks the owner to approve (host 0003 decision 4). */
   approvals: ApprovalMsg[];
+  /** Commands from the host, oldest first (client 0003). */
+  commands: CommandState[];
   notices: Notice[];
   busy: boolean;
 }
@@ -46,6 +69,16 @@ export interface SessionState {
 /** What the session needs from the connection; the tests use a fake. */
 export interface Transport {
   request(message: WithoutId<ClientMessage>): Promise<HostMessage>;
+  /** Fire and forget (command output). */
+  send(message: WithoutId<ClientMessage>): void;
+}
+
+export interface SessionOptions {
+  /** The client's clone of the host's codebase; without it commands are declined. */
+  workspace?: Workspace;
+  /** The host's address, for the allow-list. */
+  host?: string;
+  allowList?: AllowList;
 }
 
 export function defaultDraft(q: QuestionView): Draft {
@@ -78,15 +111,21 @@ export class Session {
     batch: null,
     collisions: [],
     approvals: [],
+    commands: [],
     notices: [],
     busy: false,
   };
   private listeners = new Set<() => void>();
 
+  private readonly runs = new Map<number, RunHandle>();
+  /** Results waiting for the connection to come back. */
+  private unsent: WithoutId<ClientMessage>[] = [];
+
   constructor(
     private readonly transport: Transport,
     /** Where drafts are kept, per host; null keeps them in memory only. */
     private readonly draftFile: string | null = null,
+    private readonly options: SessionOptions = {},
   ) {}
 
   static draftFileFor(address: string): string {
@@ -116,6 +155,7 @@ export class Session {
 
   welcomed(w: Extract<HostMessage, { type: "welcome" }>): void {
     this.set({ connection: "connected", me: w.developer, status: w.status, retryInMs: undefined });
+    void this.flushUnsent();
   }
 
   disconnected(retryInMs: number): void {
@@ -167,6 +207,23 @@ export class Session {
         return this.notice(`The lead replied to "${short(m.message)}": ${m.reply}`, "lead");
       case "collision":
         return this.set({ collisions: [...this.state.collisions.filter((c) => c.collisionId !== m.collisionId), m] });
+      case "command":
+        return this.commandArrived(m);
+      case "command.cancel": {
+        const run = this.runs.get(m.commandId);
+        if (run) {
+          run.cancel();
+          this.notice(`The host stopped command ${m.commandId}.`, "warn");
+        }
+        return;
+      }
+      case "recommendation.outcome":
+        return this.notice(
+          m.accepted
+            ? `Your recommendation ${m.recommendationId} was taken${m.commit ? ` (${m.commit.slice(0, 7)})` : ""}: ${m.reason}`
+            : `Your recommendation ${m.recommendationId} wasn't taken: ${m.reason}`,
+          m.accepted ? "lead" : "warn",
+        );
       case "approval":
         return this.set({ approvals: [...this.state.approvals.filter((a) => a.approvalId !== m.approvalId), m] });
       case "collision.settled":
@@ -257,6 +314,164 @@ export class Session {
       await this.transport.request({ type: "collision.choice", collisionId, choice });
       this.set({ collisions: this.state.collisions.filter((c) => c.collisionId !== collisionId) });
       this.notice(choice === "owner" ? "Left to the owner." : "Choice sent; waiting for the other side.");
+    });
+  }
+
+  // ---- commands (client 0003) ----------------------------------------------------
+
+  /** Whether this client has a local copy to recommend changes from. */
+  get canRecommend(): boolean {
+    return this.options.workspace !== undefined;
+  }
+
+  private get allowList(): AllowList {
+    return this.options.allowList ?? allowlist;
+  }
+
+  private updateCommand(commandId: number, patch: Partial<CommandState>): void {
+    this.set({ commands: this.state.commands.map((c) => (c.msg.commandId === commandId ? { ...c, ...patch } : c)) });
+  }
+
+  private commandOf(commandId: number): CommandState | undefined {
+    return this.state.commands.find((c) => c.msg.commandId === commandId);
+  }
+
+  private commandArrived(m: CommandMsg): void {
+    const host = this.options.host ?? "";
+    if (!this.options.workspace) {
+      void this.transport.request({ type: "command.decision", commandId: m.commandId, decision: "declined", reason: "this client can't run commands" }).catch(() => {});
+      return;
+    }
+    const changedFrom = this.allowList.changedSinceAllowed(host, m.name, m.run) ?? undefined;
+    this.set({ commands: [...this.state.commands, { msg: m, phase: "asking", lines: [], ...(changedFrom ? { changedFrom } : {}) }] });
+    if (this.allowList.isAllowed(host, m.name, m.run)) {
+      this.notice(`Running "${m.name}" (always allowed).`);
+      void this.decideCommand(m.commandId, "always");
+    }
+  }
+
+  async decideCommand(commandId: number, decision: "once" | "always" | "declined", reason?: string): Promise<void> {
+    const c = this.commandOf(commandId);
+    if (!c || c.phase !== "asking") return;
+    try {
+      await this.transport.request({ type: "command.decision", commandId, decision, ...(reason ? { reason } : {}) });
+    } catch (e) {
+      this.notice(`Couldn't answer command ${commandId}: ${(e as Error).message}`, "warn");
+      return;
+    }
+    if (decision === "declined") {
+      this.set({ commands: this.state.commands.filter((x) => x.msg.commandId !== commandId) });
+      return this.notice(`Declined command ${commandId}.`);
+    }
+    if (decision === "always" && c.msg.name) this.allowList.allow(this.options.host ?? "", c.msg.name, c.msg.run);
+    await this.execute(c.msg);
+  }
+
+  private async execute(m: CommandMsg): Promise<void> {
+    const ws = this.options.workspace!;
+    const id = m.commandId;
+    let stashed: string | undefined;
+    this.updateCommand(id, { phase: "preparing", lines: [`Fetching ${m.commit.slice(0, 7)} from the host…`] });
+    try {
+      stashed = (await ws.prepare(m.commit, `huddle: put aside before command ${id}`)).stashed;
+      if (stashed) this.notice(`Your local changes were put aside: ${stashed}.`, "warn");
+    } catch (e) {
+      const error = (e as Error).message;
+      this.updateCommand(id, { phase: "done", result: `Couldn't get the code: ${error}` });
+      return this.deliver({ type: "command.result", commandId: id, exitCode: null, tail: "", skipped: [], error: `couldn't fetch: ${error}` });
+    }
+    this.updateCommand(id, { phase: "running", lines: [] });
+    const tail: string[] = [];
+    let partial = "";
+    let buffer = "";
+    const flush = () => {
+      if (!buffer) return;
+      try {
+        this.transport.send({ type: "command.output", commandId: id, chunk: buffer.slice(-60_000) });
+      } catch {
+        // offline: the tail still goes with the result
+      }
+      buffer = "";
+    };
+    const timer = setInterval(flush, 300);
+    const handle = ws.run({ run: m.run, ...(m.cwd ? { cwd: m.cwd } : {}) }, (chunk) => {
+      buffer += chunk;
+      const parts = (partial + chunk).split(/\r?\n/);
+      partial = parts.pop() ?? "";
+      tail.push(...parts);
+      if (tail.length > 200) tail.splice(0, tail.length - 200);
+      this.updateCommand(id, { lines: [...tail, ...(partial ? [partial] : [])].slice(-12) });
+    });
+    this.runs.set(id, handle);
+    const r = await handle.done;
+    this.runs.delete(id);
+    clearInterval(timer);
+    flush();
+    if (partial) tail.push(partial);
+    this.updateCommand(id, { phase: "sending" });
+    const { files, skipped } = ws.collect(m.files, m.cwd);
+    for (const f of files) {
+      await this.deliver({ type: "command.file", commandId: id, path: f.path, size: f.data.length, data: f.data.toString("base64") });
+    }
+    await this.deliver({
+      type: "command.result",
+      commandId: id,
+      exitCode: r.exitCode,
+      tail: tail.join("\n"),
+      skipped,
+      ...(stashed ? { stashed } : {}),
+      ...(r.error ? { error: r.error } : {}),
+    });
+    const summary = r.error === "cancelled" ? "Stopped." : r.error ? r.error : `Finished with exit code ${r.exitCode}.`;
+    this.updateCommand(id, { phase: "done", result: `${summary}${files.length ? ` Sent ${files.length} file(s).` : ""}${skipped.length ? ` Not sent: ${skipped.map((s) => s.path).join(", ")}.` : ""}` });
+  }
+
+  /** Sends now, or keeps it until the connection is back (results must not be lost). */
+  private async deliver(message: WithoutId<ClientMessage>): Promise<void> {
+    try {
+      await this.transport.request(message);
+    } catch (e) {
+      if ((e as Error).message === "not connected") this.unsent.push(message);
+      else this.notice(`The host refused ${message.type}: ${(e as Error).message}`, "warn");
+    }
+  }
+
+  private async flushUnsent(): Promise<void> {
+    const pending = this.unsent.splice(0);
+    for (const m of pending) await this.deliver(m);
+  }
+
+  async reportCommand(commandId: number, text: string): Promise<void> {
+    try {
+      await this.transport.request({ type: "command.report", commandId, text });
+      this.notice("Report sent to the lead.");
+    } catch (e) {
+      this.notice(`Couldn't send the report: ${(e as Error).message}`, "warn");
+    }
+  }
+
+  /** The developer stops a running command. */
+  stopCommand(commandId: number): void {
+    this.runs.get(commandId)?.cancel();
+  }
+
+  dismissCommand(commandId: number): void {
+    this.set({ commands: this.state.commands.filter((c) => c.msg.commandId !== commandId || c.phase !== "done") });
+  }
+
+  /** Sends the local changes as a recommended code change (product decision 28). */
+  async recommend(note: string): Promise<void> {
+    const ws = this.options.workspace;
+    if (!ws) return this.notice("This client has no local copy.", "warn");
+    await this.run(async () => {
+      const d = await ws.diff();
+      if (!d.diff.trim()) return this.notice("There are no local changes to recommend.");
+      const fullNote = d.binary.length ? `${note}\n\n(Binary files not included: ${d.binary.join(", ")})` : note;
+      const binaryFree = d.binary.length ? stripBinary(d.diff) : d.diff;
+      if (!binaryFree.trim()) return this.notice("Only binary files changed; they can't be recommended. Describe them to the lead instead.", "warn");
+      const reply = await this.transport.request({ type: "recommendation", base: d.base, diff: binaryFree, note: fullNote });
+      const ref = reply.type === "ok" ? reply.ref : undefined;
+      this.notice(`Recommendation${ref ? ` ${ref}` : ""} sent; the builder will look at it.${d.binary.length ? ` Binary files left out: ${d.binary.join(", ")}.` : ""}`);
     });
   }
 
@@ -390,4 +605,13 @@ status                    host state and who is online`;
 function short(s: string, n = 50): string {
   const one = s.replace(/\s+/g, " ");
   return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+}
+
+
+/** Drops the parts of a diff for binary files. */
+function stripBinary(diff: string): string {
+  return diff
+    .split(/(?=^diff --git )/m)
+    .filter((part) => !/^Binary files .* differ$|^GIT binary patch$/m.test(part))
+    .join("");
 }

@@ -7,6 +7,7 @@ import { render } from "ink";
 import React from "react";
 import { forgetHost, loadConfig, normalizeAddress, rememberHost } from "./config.js";
 import { Connection, type Auth } from "./connection.js";
+import { GitWorkspace } from "./workspace.js";
 import { Session } from "./session.js";
 import { App } from "./ui/App.js";
 
@@ -36,9 +37,13 @@ function storedHost(input?: string): { address: string; token: string } {
 function open(address: string, auth: Auth): void {
   if (!process.stdin.isTTY) fail("huddle needs an interactive terminal.");
   const conn = new Connection({ address, auth });
-  const session = new Session(conn, Session.draftFileFor(address));
+  let token = "token" in auth ? auth.token : "";
+  // The client's own clone of the host's codebase, for the host's commands (client 0003).
+  const workspace = new GitWorkspace(address, () => token);
+  const session = new Session(conn, Session.draftFileFor(address), { workspace, host: address });
   conn.on("welcome", (w) => {
     if (w.token) {
+      token = w.token;
       rememberHost(address, { token: w.token, name: w.developer.name, role: w.developer.role, joinedAt: new Date().toISOString() });
       session.notice(`Joined as ${w.developer.name} (${w.developer.role}). Next time just run: huddle connect`);
     }

@@ -6,12 +6,13 @@ import type { Session, SessionState } from "../session.js";
 import { BatchScreen } from "./BatchScreen.js";
 import { ApprovalScreen } from "./ApprovalScreen.js";
 import { CollisionScreen } from "./CollisionScreen.js";
+import { CommandScreen } from "./CommandScreen.js";
 import { OwnerScreen } from "./OwnerScreen.js";
 import { TextBox } from "./TextBox.js";
 
 export function App({ session, onQuit }: { session: Session; onQuit?: () => void }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
-  const [screen, setScreen] = useState<"idle" | "owner" | "message">("idle");
+  const [screen, setScreen] = useState<"idle" | "owner" | "message" | "recommend">("idle");
   const { exit } = useApp();
   const quit = () => {
     onQuit?.();
@@ -35,14 +36,30 @@ export function App({ session, onQuit }: { session: Session; onQuit?: () => void
         }}
       />
     );
+  } else if (screen === "recommend") {
+    body = (
+      <TextBox
+        label="Recommend your local changes to the host: what do they do, and why?"
+        multiline
+        onCancel={() => setScreen("idle")}
+        onDone={(text) => {
+          void session.recommend(text);
+          setScreen("idle");
+        }}
+      />
+    );
   } else if (state.approvals.length > 0) {
     body = <ApprovalScreen key={state.approvals[0]!.approvalId} session={session} approval={state.approvals[0]!} />;
+  } else if (state.commands.length > 0) {
+    body = <CommandScreen key={state.commands[0]!.msg.commandId} session={session} command={state.commands[0]!} />;
   } else if (state.collisions.length > 0) {
     body = <CollisionScreen session={session} collision={state.collisions[0]!} />;
   } else if (state.batch) {
     body = <BatchScreen key={state.batch.batchId} session={session} batch={state.batch} busy={state.busy} />;
   } else {
-    body = <Idle session={session} state={state} onOwner={() => setScreen("owner")} onMessage={() => setScreen("message")} onQuit={quit} />;
+    body = (
+      <Idle session={session} state={state} onOwner={() => setScreen("owner")} onMessage={() => setScreen("message")} onRecommend={() => setScreen("recommend")} onQuit={quit} />
+    );
   }
 
   return (
@@ -81,11 +98,26 @@ function Header({ state }: { state: SessionState }) {
   );
 }
 
-function Idle({ session, state, onOwner, onMessage, onQuit }: { session: Session; state: SessionState; onOwner: () => void; onMessage: () => void; onQuit: () => void }) {
+function Idle({
+  session,
+  state,
+  onOwner,
+  onMessage,
+  onRecommend,
+  onQuit,
+}: {
+  session: Session;
+  state: SessionState;
+  onOwner: () => void;
+  onMessage: () => void;
+  onRecommend: () => void;
+  onQuit: () => void;
+}) {
   const isOwner = state.me?.role === "owner";
   useInput((input) => {
     if (input === "g" && state.connection === "connected" && !state.busy) void session.requestBatch();
     if (input === "m" && state.connection === "connected") onMessage();
+    if (input === "s" && state.connection === "connected" && session.canRecommend) onRecommend();
     if (input === "o" && isOwner && state.connection === "connected") onOwner();
     if (input === "q") onQuit();
   });
@@ -104,6 +136,11 @@ function Idle({ session, state, onOwner, onMessage, onQuit }: { session: Session
         <Text>
           <Text color="cyan">[m]</Text> Message the lead
         </Text>
+        {session.canRecommend && (
+          <Text>
+            <Text color="cyan">[s]</Text> Suggest my local changes to the host (a recommended change)
+          </Text>
+        )}
         {isOwner && (
           <Text>
             <Text color="cyan">[o]</Text> Owner: queue, hand on, activity, invites

@@ -15,7 +15,7 @@ Carried over from product feature 0001 (decision numbers refer to it):
 - Never commits or pushes the codebase (decision 18). The developer may change the local copy to try things, and send it as a **recommended code change** (diff against the fetched commit + a note, text files only with a size limit) (product decision 28; host 0003 decision 6).
 
 ## API
-To be discussed.
+The command messages of host 0004 (protocol 1.4): receives `command`, `command.cancel` and `recommendation.outcome`; sends `command.decision`, `command.output` (fire and forget, every 300 ms), `command.report`, `command.file` (one per file, acknowledged), `command.result` and `recommendation`.
 
 ## Decisions
 | # | Decision | Why |
@@ -32,7 +32,15 @@ None (discussed together with host 0004).
 See host 0004 Testing (the same tests cover both sides); plus component tests of the approval prompt and the Report box.
 
 ## Implementation notes
-Not built yet.
+Built 2026-12-29, with host 0004.
+- **`workspace.ts` (`GitWorkspace`):** the clone lives in `<config>/clones/<host>` (or `HUDDLE_CLONES`). It's cloned from `http://<host>/git/root` with the token passed as an `http.extraHeader` on each git command, never stored in a remote URL. Before each command it stashes local changes in the codebase and in each submodule (nothing on a fresh clone), fetches the exact commit, checks it out detached, points the submodules at the host (`/git/root/<path>`) and updates them. Commands run with the shell in the clone (or its `cwd`) and are cancelled by killing the process tree. Declared files are sent if under 10 MB (a folder sends its newest 20). `diff()` builds the local changes against HEAD with a temporary index, so new files count without touching the real index; submodule paths are prefixed (`a/mod/...`) and binary files are listed and left out.
+- **`allowlist.ts`:** `<config>/allowed.json`, host → command name → the allowed text. A named command whose text changed asks again and shows what was allowed before.
+- **`Session`:** `commands` state (asking, preparing, running, sending, done; last 12 lines of output). `decideCommand`, `reportCommand`, `stopCommand`, `dismissCommand` and `recommend`. A result that can't be sent while offline is kept and sent after the next sign-in. Without a workspace, commands are declined.
+- **UI:**
+  - `CommandScreen.tsx`: the command, its folder, commit, why and the files it sends; [1] once, [2] always (named commands only), [3] decline with an optional reason. While running: the output, [r] report, [x] stop. When done: [Enter] close.
+  - Idle screen: [s] suggests the local changes as a recommended change.
+  - Commands show before collisions and batches; approvals come first.
+- **Tests:** `commands.test.tsx` (6): once / always / changed text / one-off, decline, stash notice and host cancel, result kept while offline, recommend and outcome, and the screen.
 
 ## Commits
 | Commit | Date | Release | Change |
