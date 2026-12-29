@@ -1,6 +1,6 @@
 # Command runner (client)
 
-**Status:** Discussing (started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Agreed (2026-12-30; started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0004 Git, builds and commands
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
@@ -20,15 +20,16 @@ To be discussed.
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+| – | Shared decisions are in [host 0004](../../../host/features/0004-git-builds-and-commands/README.md#decisions) | Decided together |
 
 ## Database
-To be discussed.
+No host store of its own. Keeps its clone per codebase (host 0004 decision 2) and its allow-list (command name + the allowed text, decision 8) in its config folder.
 
 ## Open questions
-1. To be raised in this feature's discussion.
+None (discussed together with host 0004).
 
 ## Testing
-To be discussed.
+See host 0004 Testing (the same tests cover both sides); plus component tests of the approval prompt and the Report box.
 
 ## Implementation notes
 Not built yet.
