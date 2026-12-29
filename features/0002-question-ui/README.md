@@ -1,6 +1,6 @@
 # Question UI (client)
 
-**Status:** Discussing (started 2026-12-29) · discussed together with host 0002 Store and routing; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Agreed (2026-12-30; started 2026-12-29) · discussed together with host 0002 Store and routing; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0002 Store and routing
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
