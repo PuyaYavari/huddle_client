@@ -15,8 +15,8 @@ TypeScript (ESM, strict, JSX) CLI on **Node 24 or newer**, `ws`, Ink 8 + React 1
 - `src/workspace.ts`: `GitWorkspace`, the client's own clone of the host's codebase in `<config>/clones/<host>` (or `HUDDLE_CLONES`): fetches the exact commit from the host (submodules too), stashes local changes first, runs commands, collects the declared files, builds the diff of a recommended change. No push.
 - `src/allowlist.ts`: named commands the developer always allows, with the allowed text (`<config>/allowed.json`).
 - `src/ui/`: `App.tsx` (header, idle screen, notices), `CommandScreen.tsx` (a command from the host: approve, output, report), `BatchScreen.tsx` (tabs and review), `TextBox.tsx`, `CollisionScreen.tsx`, `ApprovalScreen.tsx` (the owner approves an outward step, host 0003), `OwnerScreen.tsx`.
-- `src/cli.ts`: `huddle join | connect` open the screen (needs an interactive terminal); `huddle hosts`.
-- `test/connection.test.ts` (against a real host on localhost, imports `../host/server/dist`), `test/session.test.ts`, `test/ui.test.tsx` (ink-testing-library; `test/fakes.ts` has the fake transport and key codes).
+- `src/cli.ts`: `huddle join | connect` open the screen (needs an interactive terminal); `huddle join ... --dir <folder>` and `huddle dir <folder>` choose the folder of the developer's copy (checked by `unusableDir`: missing, empty or a clone from this host); `huddle hosts` lists hosts with their folders.
+- `test/dir.test.ts` (the chosen folder), `test/connection.test.ts` (against a real host on localhost, imports `../host/server/dist`), `test/session.test.ts`, `test/ui.test.tsx` (ink-testing-library; `test/fakes.ts` has the fake transport and key codes).
 
 ## Conventions
 - Never talks to Claude, never commits or pushes (product decisions).
@@ -25,4 +25,4 @@ TypeScript (ESM, strict, JSX) CLI on **Node 24 or newer**, `ws`, Ink 8 + React 1
 ## Commands
 - In `../host`: `npm install && npm run build` first.
 - `npm install`, `npm run build`, `npm test`.
-- `node dist/cli.js join <host address> <invite code>`, then `node dist/cli.js connect`.
+- `node dist/cli.js join <host address> <invite code> [--dir <folder>]`, then `node dist/cli.js connect`. The copy of the codebase goes in the chosen folder (default `<config>/clones/<host>`); move it with `node dist/cli.js dir <folder>`.

@@ -59,13 +59,32 @@ export function cloneDirFor(address: string): string {
   return join(base, new URL(address).host.replace(/[^A-Za-z0-9.-]/g, "_"));
 }
 
+/**
+ * Why a folder can't hold the copy of this host's codebase, or undefined if it can: it must be
+ * missing, empty, or already a clone from this host. Never a folder with other files or another
+ * clone (e.g. one from GitHub): the client would put its changes aside and check out the host's commits there.
+ */
+export async function unusableDir(dir: string, address: string): Promise<string | undefined> {
+  if (!existsSync(dir)) return undefined;
+  if (!statSync(dir).isDirectory()) return `${dir} is a file, not a folder.`;
+  if (!existsSync(join(dir, ".git"))) {
+    return readdirSync(dir).length === 0 ? undefined : `${dir} is not empty. Pick a new or empty folder, or one already cloned from this host.`;
+  }
+  const origin = await runGit(dir, ["remote", "get-url", "origin"]);
+  if (origin.code === 0 && origin.out.trim() === gitUrlFor(address)) return undefined;
+  return `${dir} is another clone${origin.code === 0 ? ` (from ${origin.out.trim()})` : ""}, not one from this host. Pick a new or empty folder.`;
+}
+
 export class GitWorkspace implements Workspace {
   readonly dir: string;
   private readonly url: string;
   private readonly token: () => string;
 
+  private readonly address: string;
+
   constructor(address: string, token: string | (() => string), dir = cloneDirFor(address)) {
     this.dir = dir;
+    this.address = address;
     this.url = gitUrlFor(address);
     this.token = typeof token === "string" ? () => token : token;
   }
@@ -105,10 +124,12 @@ export class GitWorkspace implements Workspace {
 
   async prepare(commit: string, label: string): Promise<{ stashed?: string }> {
     let fresh = false;
+    const unusable = await unusableDir(this.dir, this.address);
+    if (unusable) throw new Error(unusable);
     if (!existsSync(join(this.dir, ".git"))) {
       fresh = true;
       mkdirSync(dirname(this.dir), { recursive: true });
-      rmSync(this.dir, { recursive: true, force: true }); // an empty or broken folder from an earlier try
+      rmSync(this.dir, { recursive: true, force: true }); // only ever missing or empty here (unusableDir)
       await must(resolve(this.dir, ".."), [...this.auth, "clone", "--no-checkout", this.url, this.dir]);
     }
     // A fresh clone has nothing of the developer's to put aside (its empty work tree only looks changed).

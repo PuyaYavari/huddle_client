@@ -42,6 +42,12 @@ Built 2026-12-29, with host 0004.
   - Commands show before collisions and batches; approvals come first.
 - **Tests:** `commands.test.tsx` (6): once / always / changed text / one-off, decline, stash notice and host cancel, result kept while offline, recommend and outcome, and the screen.
 
+## The folder of the copy (added 2026-12-29, host 0004 decision 9)
+- `src/config.ts`: `HostEntry.dir` (the chosen folder), `setHostDir`.
+- `src/workspace.ts`: `unusableDir(dir, address)` (missing, empty, or a clone whose `origin` is this host's git URL; anything else gets a reason); `prepare` checks it first, so it never deletes a folder with files.
+- `src/cli.ts`: `join ... --dir <folder>` (checked before connecting, stored on welcome), `huddle dir [host] <folder>`, `huddle hosts` shows each folder; the join notice says where the copy goes.
+- `test/dir.test.ts` (5 tests). Client tests 35/35.
+
 ## Live try (2026-12-29)
 Adrian's first real try, from his own Windows PC over Tailscale (his machine on his own Tailscale account, Puya's PC shared with him). The host ran on PuyaCraft with `--lead-console`; `cmd Adrian run-game` was sent twice.
 - Command 1: approved once, his client cloned PuyaCraft and the `mod` submodule from the host, ran `gradlew runClient`; it failed in seconds ("Gradle requires JVM 17 or later ... configured to use JVM 8"): his machine only had Java 8. The failure and output came back as they should. He installed JDK 21 and restarted the client (it passes its environment to commands).

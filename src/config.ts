@@ -10,6 +10,8 @@ export interface HostEntry {
   name: string;
   role: Role;
   joinedAt: string;
+  /** The developer's copy of the host's codebase, if they picked one (`join --dir`, `huddle dir`); else cloneDirFor. */
+  dir?: string;
 }
 
 export interface ClientConfig {
@@ -52,6 +54,15 @@ export function rememberHost(address: string, entry: HostEntry): void {
   const config = loadConfig();
   config.hosts[address] = entry;
   config.defaultHost = address;
+  saveConfig(config);
+}
+
+/** Sets the folder of the developer's copy of a joined host's codebase. */
+export function setHostDir(address: string, dir: string): void {
+  const config = loadConfig();
+  const entry = config.hosts[address];
+  if (!entry) throw new Error(`Not joined to ${address}`);
+  entry.dir = dir;
   saveConfig(config);
 }
 
