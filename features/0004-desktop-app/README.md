@@ -1,6 +1,6 @@
 # Desktop app (client)
 
-**Status:** Discussing (started 2026-12-29) · discussed together with host 0005 Serving the app · **Project:** client (`client/`)
+**Status:** In progress (agreed 2026-12-29; started 2026-12-29) · discussed together with host 0005 Serving the app · **Project:** client (`client/`)
 **Related:** host 0005 Serving the app
 **Product feature:** [0002 Graphical UI](../../../features/0002-graphical-ui/README.md)
 
