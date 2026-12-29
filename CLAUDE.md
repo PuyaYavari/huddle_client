@@ -12,7 +12,7 @@ TypeScript (ESM, strict, JSX) CLI on **Node 24 or newer**, `ws`, Ink 8 + React 1
 - `src/connection.ts`: the `Connection` class (sign-in, reconnect, heartbeat, requests, state-query handlers).
 - `src/config.ts`: the token file per host and address normalizing.
 - `src/session.ts`: the `Session` (state for the screens, drafts on disk, actions, owner commands; takes a `Transport`, so tests use a fake).
-- `src/ui/`: `App.tsx` (header, idle screen, notices), `BatchScreen.tsx` (tabs and review), `TextBox.tsx`, `CollisionScreen.tsx`, `OwnerScreen.tsx`.
+- `src/ui/`: `App.tsx` (header, idle screen, notices), `BatchScreen.tsx` (tabs and review), `TextBox.tsx`, `CollisionScreen.tsx`, `ApprovalScreen.tsx` (the owner approves an outward step, host 0003), `OwnerScreen.tsx`.
 - `src/cli.ts`: `huddle join | connect` open the screen (needs an interactive terminal); `huddle hosts`.
 - `test/connection.test.ts` (against a real host on localhost, imports `../host/server/dist`), `test/session.test.ts`, `test/ui.test.tsx` (ink-testing-library; `test/fakes.ts` has the fake transport and key codes).
 
