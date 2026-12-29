@@ -1,6 +1,6 @@
 # Command runner (client)
 
-**Status:** Agreed (2026-12-30; started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** In progress (agreed 2026-12-30; started 2026-12-29) · discussed together with host 0004 Git, builds and commands; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0004 Git, builds and commands
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
