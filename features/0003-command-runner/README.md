@@ -56,3 +56,4 @@ Puya confirmed it and marked the feature Done (2026-12-29).
 |---|---|---|---|
 | [7739e91](https://github.com/PuyaYavari/huddle_client/commit/7739e91fb813921aec5aba055c66849e004b4ff2) | 2026-12-29 | – | Built: own clone from the host, command screen, allow-list, recommended changes, tests |
 | host [aafe981](https://github.com/PuyaYavari/huddle_host/commit/aafe9819b4e4b6554fada2fe72ec74dfd1d4f9ed) | 2026-12-29 | – | Host side (host 0004) |
+| [da9e066](https://github.com/PuyaYavari/huddle_client/commit/da9e0666f527142adfc50897ba264ff25a1b09d6) | 2026-12-29 | – | Done: Adrian's live try from his own PC |
