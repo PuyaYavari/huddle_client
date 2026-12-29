@@ -4,6 +4,7 @@ import { Box, Text, useApp, useInput } from "ink";
 import React, { useState, useSyncExternalStore } from "react";
 import type { Session, SessionState } from "../session.js";
 import { BatchScreen } from "./BatchScreen.js";
+import { ApprovalScreen } from "./ApprovalScreen.js";
 import { CollisionScreen } from "./CollisionScreen.js";
 import { OwnerScreen } from "./OwnerScreen.js";
 import { TextBox } from "./TextBox.js";
@@ -34,6 +35,8 @@ export function App({ session, onQuit }: { session: Session; onQuit?: () => void
         }}
       />
     );
+  } else if (state.approvals.length > 0) {
+    body = <ApprovalScreen key={state.approvals[0]!.approvalId} session={session} approval={state.approvals[0]!} />;
   } else if (state.collisions.length > 0) {
     body = <CollisionScreen session={session} collision={state.collisions[0]!} />;
   } else if (state.batch) {

@@ -8,6 +8,7 @@ import { configDir } from "./config.js";
 
 export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason?: string; online: { name: string; role: Role }[] };
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
+export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
 
 /** How the developer handles one question; the recommended option is pre-selected (client 0002 decision 1). */
 export type Draft =
@@ -36,6 +37,8 @@ export interface SessionState {
   waiting: { count: number; topics: number };
   batch: BatchState | null;
   collisions: CollisionMsg[];
+  /** Outward steps the host's Claude asks the owner to approve (host 0003 decision 4). */
+  approvals: ApprovalMsg[];
   notices: Notice[];
   busy: boolean;
 }
@@ -74,6 +77,7 @@ export class Session {
     waiting: { count: 0, topics: 0 },
     batch: null,
     collisions: [],
+    approvals: [],
     notices: [],
     busy: false,
   };
@@ -163,6 +167,8 @@ export class Session {
         return this.notice(`The lead replied to "${short(m.message)}": ${m.reply}`, "lead");
       case "collision":
         return this.set({ collisions: [...this.state.collisions.filter((c) => c.collisionId !== m.collisionId), m] });
+      case "approval":
+        return this.set({ approvals: [...this.state.approvals.filter((a) => a.approvalId !== m.approvalId), m] });
       case "collision.settled":
         this.notice(`Collision settled (${m.how === "agreed" ? "you agreed" : "the owner decided"}): ${m.outcome}`);
         return this.set({ collisions: this.state.collisions.filter((c) => c.collisionId !== m.collisionId) });
@@ -251,6 +257,18 @@ export class Session {
       await this.transport.request({ type: "collision.choice", collisionId, choice });
       this.set({ collisions: this.state.collisions.filter((c) => c.collisionId !== collisionId) });
       this.notice(choice === "owner" ? "Left to the owner." : "Choice sent; waiting for the other side.");
+    });
+  }
+
+  async approvalDecision(approvalId: number, approve: boolean, note?: string): Promise<void> {
+    await this.run(async () => {
+      try {
+        await this.transport.request({ type: "approval.decision", approvalId, approve, ...(note ? { note } : {}) });
+        this.notice(approve ? "Approved." : "Declined.");
+      } finally {
+        // Gone either way: decided now, or already decided/lost on the host.
+        this.set({ approvals: this.state.approvals.filter((a) => a.approvalId !== approvalId) });
+      }
     });
   }
 

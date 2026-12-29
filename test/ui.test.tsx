@@ -175,3 +175,22 @@ describe("collisions and the owner screen", () => {
     expect(ui.lastFrame()).toContain("[o] Owner");
   });
 });
+
+describe("approvals (host 0003 decision 4)", () => {
+  it("the owner approves, or declines with a reason", async () => {
+    const { t, s, ui } = setup("owner");
+    s.handle({ type: "approval", id: "p", approvalId: 4, requestedBy: "builder", what: "push the release tag 26.3-0.2.0", why: "the feature is confirmed" });
+    s.handle({ type: "approval", id: "q", approvalId: 5, requestedBy: "lead", what: "push the docs", why: "after a batch" });
+    await tick();
+    expect(ui.lastFrame()).toContain("The builder asks for your approval");
+    expect(ui.lastFrame()).toContain("push the release tag 26.3-0.2.0");
+    await press(ui, "1");
+    expect(t.last("approval.decision")).toEqual({ type: "approval.decision", approvalId: 4, approve: true });
+    await tick();
+    expect(ui.lastFrame()).toContain("The lead asks for your approval");
+    await press(ui, "2", "not yet", KEY.ctrlD);
+    expect(t.last("approval.decision")).toEqual({ type: "approval.decision", approvalId: 5, approve: false, note: "not yet" });
+    await tick();
+    expect(ui.lastFrame()).toContain("[o] Owner");
+  });
+});
