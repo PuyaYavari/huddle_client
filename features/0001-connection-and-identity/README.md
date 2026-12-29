@@ -41,3 +41,4 @@ Built 2026-12-29 (TypeScript on Node 24+, `ws`; the schemas come from `../host/p
 ## Commits
 | Commit | Date | Release | Change |
 |---|---|---|---|
+| [f9b4f83](https://github.com/PuyaYavari/huddle_client/commit/f9b4f83c3568f3821f09e5f829e4f0d30c4c0666) | 2026-12-29 | – | Built: connection, token file, CLI, tests |
