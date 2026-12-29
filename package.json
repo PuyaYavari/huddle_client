@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "description": "The Huddle client: connects a developer to a Huddle host",
   "type": "module",
-  "bin": { "huddle": "dist/cli.js" },
-  "engines": { "node": ">=24" },
+  "bin": {
+    "huddle": "dist/cli.js"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc -b",
     "test": "npm run build && vitest run",
@@ -12,11 +16,15 @@
   },
   "dependencies": {
     "@huddle/protocol": "file:../host/protocol",
+    "ink": "^8.0.0",
+    "react": "^19.3.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/react": "^19.3.4",
     "@types/ws": "^8.5.0",
+    "ink-testing-library": "^4.0.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
   }

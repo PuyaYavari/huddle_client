@@ -3,16 +3,18 @@
 What each developer runs to connect to a host: shows questions, sends answers, and runs the commands the host asks for, sending back the results. Never talks to Claude and needs no Claude account. Product goal, architecture, settled decisions and how we work (including the development process): see the workspace root `../CLAUDE.md`. Feature logs (decisions, reasons, scenarios, commits): `features/`. Related projects (siblings of this folder): `../host`: the central agent the client connects to.
 
 ## Status
-Feature 0001 Connection and identity is Done (tried live on 2026-12-29; a try from a second computer is in the root plan). 0002-0003 are agreed, not built.
+0001 Connection and identity and 0002 Question UI are Done (2026-12-29). 0003 Command runner is agreed, not built.
 
 ## Stack
-TypeScript (ESM, strict) CLI on **Node 24 or newer**, `ws`, Vitest; Ink comes with feature 0002. The protocol schemas come from `../host/protocol` (local-path dependency): build the host first. Later maybe a web or VS Code client.
+TypeScript (ESM, strict, JSX) CLI on **Node 24 or newer**, `ws`, Ink 8 + React 19, Vitest with ink-testing-library. The protocol schemas come from `../host/protocol` (local-path dependency): build the host first. Later maybe a web or VS Code client.
 
 ## Code structure
 - `src/connection.ts`: the `Connection` class (sign-in, reconnect, heartbeat, requests, state-query handlers).
 - `src/config.ts`: the token file per host and address normalizing.
-- `src/cli.ts`: `huddle join | connect | hosts`, and the prompt inside a connected session (owner actions).
-- `test/connection.test.ts`: tests against a real host on localhost (imports `../host/server/dist`).
+- `src/session.ts`: the `Session` (state for the screens, drafts on disk, actions, owner commands; takes a `Transport`, so tests use a fake).
+- `src/ui/`: `App.tsx` (header, idle screen, notices), `BatchScreen.tsx` (tabs and review), `TextBox.tsx`, `CollisionScreen.tsx`, `OwnerScreen.tsx`.
+- `src/cli.ts`: `huddle join | connect` open the screen (needs an interactive terminal); `huddle hosts`.
+- `test/connection.test.ts` (against a real host on localhost, imports `../host/server/dist`), `test/session.test.ts`, `test/ui.test.tsx` (ink-testing-library; `test/fakes.ts` has the fake transport and key codes).
 
 ## Conventions
 - Never talks to Claude, never commits or pushes (product decisions).

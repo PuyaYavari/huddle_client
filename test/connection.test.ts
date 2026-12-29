@@ -2,6 +2,7 @@
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PROTOCOL_VERSION } from "@huddle/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Host } from "../../host/server/dist/host.js";
 import { Store } from "../../host/server/dist/store.js";
@@ -77,7 +78,7 @@ describe("connection", () => {
     const welcomed = once(c, "welcome");
     c.start();
     await welcomed;
-    expect(await host.query("Adrian", "client")).toMatchObject({ name: "huddle-client", protocol: "1.0" });
+    expect(await host.query("Adrian", "client")).toMatchObject({ name: "huddle-client", protocol: PROTOCOL_VERSION });
     expect(await host.query("Adrian", "checkout")).toEqual({ commit: "abc123" });
     await expect(host.query("Adrian", "weather")).rejects.toThrow("can't answer");
   });

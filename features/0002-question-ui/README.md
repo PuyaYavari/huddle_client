@@ -1,6 +1,6 @@
 # Question UI (client)
 
-**Status:** Agreed (2026-12-30; started 2026-12-29) · discussed together with host 0002 Store and routing; the shared decisions are kept there · **Project:** client (`client/`)
+**Status:** Done (2026-12-29; agreed 2026-12-30) · discussed together with host 0002 Store and routing; the shared decisions are kept there · **Project:** client (`client/`)
 **Related:** host 0002 Store and routing
 **Product feature:** [0001 Core design](../../../features/0001-core-design/README.md)
 
@@ -15,7 +15,7 @@ Carried over from product feature 0001 (decision numbers refer to it):
 - Handed-on questions show their context (decision 16). Owner-only actions for the owner: invites, settling ties, handing on (decision 24).
 
 ## API
-To be discussed.
+The question messages of host 0002 (protocol 1.2), listed in [host 0002](../../../host/features/0002-store-and-routing/README.md#api).
 
 ## Decisions
 | # | Decision | Why |
@@ -36,7 +36,15 @@ None.
 Component tests of the batch tabs and review page (ink-testing-library): pre-selected recommendation, Other, skip, pass, submit rules; idle screen counters; restoring typed answers after a reconnect. Manual try in a real terminal on Windows.
 
 ## Implementation notes
-Not built yet.
+Built 2026-12-29 with Ink 8 and React 19.
+- **Code:** `src/session.ts` (`Session`: state for the screens, drafts, actions, owner commands; testable through a `Transport` fake); `src/ui/App.tsx` (header with host state and who's online, idle screen, notices), `BatchScreen.tsx` (tabs and review), `TextBox.tsx` (one-line and multi-line fields), `CollisionScreen.tsx`, `OwnerScreen.tsx`; `src/cli.ts` opens the screen for `join` and `connect` (it needs an interactive terminal).
+- **Keys:** idle: `g` get next question batch, `m` message the lead, `o` owner screen (owner only), `q` quit. Batch: ←/→ or Tab between tabs, ↑/↓ move, Enter chooses (single choice, then on to the next tab), Space ticks (multi-select), the last row is Other… (multi-line), `s` skip with a reason, `p` ask someone else (optional reason), `c` question about this, `m` message the lead, `a` back to answering. Multi-line fields: Enter adds a line, Ctrl+D sends, Esc cancels. Review: ↑/↓ between Submit and Submit and get next batch, Enter sends; Submit waits until every question is handled.
+- **The recommended option is pre-selected** on every question, so a batch can be accepted as it comes (like AskUserQuestion).
+- **Owner screen:** one command line (`queue`, `handon <id> [name]`, `activity [n]`, `invite`, `revoke`, `developers`, `status`, `help`), replacing client 0001's typed prompt.
+- **Drafts** are kept per host in `drafts/<host>.json` in the client's config folder and restored when the same batch comes back (reconnect or restart).
+- **Notices** at the bottom: the lead's replies (pink), questions taken back (yellow), submit results.
+- **Tests:** `test/session.test.ts` (6) and `test/ui.test.tsx` (11, ink-testing-library: idle counter and status, offline header, tabs and review, Other multi-line, multi-select, skip and pass, clarification with the reply in place, handed-on context, message to the lead from idle and from a batch, collision side, owner decision and owner screen). Client total 23.
+- **Live try 2026-12-29** in real Windows terminals: see host 0002. Confirmed working by Puya.
 
 ## Commits
 | Commit | Date | Release | Change |
