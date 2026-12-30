@@ -444,9 +444,9 @@ describe("planning (client 0005 decisions 1, 3-5, 7, 8)", () => {
     // The lead's reply as markdown; the proposal card.
     expect(screen.getByText("Villager AI", { selector: "b" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Proposal: Languages before Quests" })).toBeTruthy();
-    // The group's label sits above its features (decision 8).
-    expect(order.querySelector(".group-label")!.textContent).toBe("Villager AI");
-    expect(within(order).getByRole("button", { name: /Villager AI/ }).closest("li")!.className).toContain("in-group");
+    // Each feature is one container with its group's name inside (decision 10).
+    expect(within(order).getAllByRole("listitem")[0]!.querySelector(".item-group")!.textContent).toBe("Villager AI");
+    expect(within(order).getAllByRole("listitem")[1]!.querySelector(".item-group")).toBeNull();
     expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull(); // the arrows belong to the open feature
     // One feature open at a time: its details on top, then its conversation.
     fireEvent.click(within(order).getByRole("button", { name: /Languages/ }));

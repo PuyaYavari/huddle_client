@@ -2,7 +2,7 @@
 // list (the general topics, History, and the plan order by name, features of one group under
 // its label; the owner drags to reorder); on the right the one selected thing: a feature's
 // details above its conversation, a general topic, History or a new topic.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FeatureView, HostMessage } from "@huddle/protocol";
 import type { SessionState, TopicFull } from "../../../core/session";
 import { api } from "../api";
@@ -11,7 +11,12 @@ import { Markdown } from "./Markdown";
 
 type Proposal = TopicFull["proposals"][number];
 
-type Selected = { kind: "feature"; key: string } | { kind: "topic"; id: number } | { kind: "history" } | { kind: "new" } | null;
+type Selected =
+  | { kind: "feature"; key: string }
+  | { kind: "topic"; id: number }
+  | { kind: "history" }
+  | { kind: "new" }
+  | null;
 
 function planItems(s: SessionState): FeatureView[] {
   const o = s.overview;
@@ -28,9 +33,21 @@ function move(items: FeatureView[], from: number, to: number) {
   void api().reorderPlan(keys);
 }
 
-/** The plan, by name only: features of one group sit together under the group's label. The owner
- *  drags a feature by its grip; a line shows where it will land. */
-function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionState; isOwner: boolean; selected: string | null; onSelect: (key: string) => void; unreadOf: (key: string) => number }) {
+/** The plan, by name only: each feature is its own small container, with its group's name inside
+ *  it, so containers move as a whole. The owner drags one by its grip; a line shows where it lands. */
+function OrderList({
+  s,
+  isOwner,
+  selected,
+  onSelect,
+  unreadOf,
+}: {
+  s: SessionState;
+  isOwner: boolean;
+  selected: string | null;
+  onSelect: (key: string) => void;
+  unreadOf: (key: string) => number;
+}) {
   const [drag, setDrag] = useState<number | null>(null);
   const [drop, setDrop] = useState<number | null>(null); // the gap the feature would land in: 0 = before the first
   const items = planItems(s);
@@ -41,63 +58,68 @@ function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionSta
     setDrop(null);
   };
   const land = () => {
-    if (drag !== null && drop !== null) move(items, drag, drop > drag ? drop - 1 : drop);
+    if (drag !== null && drop !== null)
+      move(items, drag, drop > drag ? drop - 1 : drop);
     end();
   };
   // A gap next to the dragged feature changes nothing, so it shows no line.
-  const shows = (gap: number) => drag !== null && drop === gap && gap !== drag && gap !== drag + 1;
+  const shows = (gap: number) =>
+    drag !== null && drop === gap && gap !== drag && gap !== drag + 1;
   return (
-    <ol className={`order ${s.highlight.includes("order") ? "highlight" : ""} ${drag !== null ? "dragging-list" : ""}`} aria-label="Plan order">
+    <ol
+      className={`order ${s.highlight.includes("order") ? "highlight" : ""} ${drag !== null ? "dragging-list" : ""}`}
+      aria-label="Plan order"
+    >
       {items.map((f, i) => {
-        const startsGroup = !!f.group && items[i - 1]?.group !== f.group;
         const unread = unreadOf(f.key);
         return (
-          <Fragment key={f.key}>
-            {startsGroup && (
-              <li className="group-label" aria-hidden>
-                {f.group}
-              </li>
-            )}
-            <li
-              draggable={isOwner}
-              onDragStart={(e) => {
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setData("text/plain", f.key);
-                setDrag(i);
-              }}
-              onDragOver={(e) => {
-                if (!isOwner || drag === null) return;
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-                const r = e.currentTarget.getBoundingClientRect();
-                setDrop(e.clientY < r.top + r.height / 2 ? i : i + 1);
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                land();
-              }}
-              onDragEnd={end}
-              className={[
-                f.group ? "in-group" : "",
-                drag === i ? "dragging" : "",
-                shows(i) ? "drop-before" : "",
-                shows(i + 1) && i === items.length - 1 ? "drop-after" : "",
-                s.highlight.includes(f.key) ? "highlight" : "",
-                selected === f.key ? "selected" : "",
-              ].join(" ")}
+          <li
+            key={f.key}
+            draggable={isOwner}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", f.key);
+              setDrag(i);
+            }}
+            onDragOver={(e) => {
+              if (!isOwner || drag === null) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "move";
+              const r = e.currentTarget.getBoundingClientRect();
+              setDrop(e.clientY < r.top + r.height / 2 ? i : i + 1);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              land();
+            }}
+            onDragEnd={end}
+            className={[
+              drag === i ? "dragging" : "",
+              shows(i) ? "drop-before" : "",
+              shows(i + 1) && i === items.length - 1 ? "drop-after" : "",
+              s.highlight.includes(f.key) ? "highlight" : "",
+              selected === f.key ? "selected" : "",
+            ].join(" ")}
+          >
+            <button
+              className="item"
+              aria-current={selected === f.key ? "true" : undefined}
+              title={f.group ? `${f.name} (${f.group})` : f.name}
+              onClick={() => onSelect(f.key)}
             >
-              <button className="item" aria-current={selected === f.key ? "true" : undefined} title={f.group ? `${f.name} (${f.group})` : f.name} onClick={() => onSelect(f.key)}>
-                {isOwner && (
-                  <span className="grip" aria-hidden title="Drag to reorder">
-                    ⠿
-                  </span>
-                )}
-                <span className="grow">{f.name}</span>
-                {f.level === "plan" && <span className="muted small">plan</span>}
-                {unread ? <span className="badge">{unread}</span> : null}
-              </button>
-            </li>
-          </Fragment>
+              {isOwner && (
+                <span className="grip" aria-hidden title="Drag to reorder">
+                  ⠿
+                </span>
+              )}
+              <span className="grow name">
+                {f.group && <span className="item-group">{f.group}</span>}
+                <span className="item-name">{f.name}</span>
+              </span>
+              {f.level === "plan" && <span className="muted small">plan</span>}
+              {unread ? <span className="badge">{unread}</span> : null}
+            </button>
+          </li>
         );
       })}
     </ol>
@@ -105,27 +127,50 @@ function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionSta
 }
 
 /** The selected feature's details, above its conversation. */
-function FeatureHeader({ s, f, isOwner }: { s: SessionState; f: FeatureView; isOwner: boolean }) {
+function FeatureHeader({
+  s,
+  f,
+  isOwner,
+}: {
+  s: SessionState;
+  f: FeatureView;
+  isOwner: boolean;
+}) {
   const items = planItems(s);
   const i = items.findIndex((x) => x.key === f.key);
   const done = f.milestones.filter((m) => m.done).length;
   const total = f.milestones.length;
   return (
-    <div className={`card plan-feature stack ${s.highlight.includes(f.key) ? "highlight" : ""}`}>
+    <div
+      className={`card plan-feature stack ${s.highlight.includes(f.key) ? "highlight" : ""}`}
+    >
       <div className="spread">
         <div>
           <h2>{f.name}</h2>
           <div className="muted small">
-            {f.group && <span className="pill">{f.group}</span>} {f.key} · {f.level === "plan" ? "not started (plan)" : f.status}
-            {f.questions.total ? ` · questions ${f.questions.unanswered}/${f.questions.total} unanswered` : ""}
+            {f.group && <span className="pill">{f.group}</span>} {f.key} ·{" "}
+            {f.level === "plan" ? "not started (plan)" : f.status}
+            {f.questions.total
+              ? ` · questions ${f.questions.unanswered}/${f.questions.total} unanswered`
+              : ""}
           </div>
         </div>
         {isOwner && i >= 0 && (
           <span className="row nowrap">
-            <button className="icon" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => move(items, i, i - 1)}>
+            <button
+              className="icon"
+              aria-label={`Move ${f.name} up`}
+              disabled={i === 0}
+              onClick={() => move(items, i, i - 1)}
+            >
               ↑
             </button>
-            <button className="icon" aria-label={`Move ${f.name} down`} disabled={i === items.length - 1} onClick={() => move(items, i, i + 1)}>
+            <button
+              className="icon"
+              aria-label={`Move ${f.name} down`}
+              disabled={i === items.length - 1}
+              onClick={() => move(items, i, i + 1)}
+            >
               ↓
             </button>
           </span>
@@ -133,7 +178,13 @@ function FeatureHeader({ s, f, isOwner }: { s: SessionState; f: FeatureView; isO
       </div>
       {total > 0 && (
         <div className="row nowrap">
-          <div className="bar wide" role="progressbar" aria-label={`${f.name} progress`} aria-valuenow={done} aria-valuemax={total}>
+          <div
+            className="bar wide"
+            role="progressbar"
+            aria-label={`${f.name} progress`}
+            aria-valuenow={done}
+            aria-valuemax={total}
+          >
             <span style={{ width: `${(done / total) * 100}%` }} />
           </div>
           <span className="muted small">
@@ -153,7 +204,13 @@ function FeatureHeader({ s, f, isOwner }: { s: SessionState; f: FeatureView; isO
 function ProposalCard({ p }: { p: Proposal }) {
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
-  const pill = { open: "", applying: "warn", applied: "ok", rejected: "bad", superseded: "bad" }[p.state];
+  const pill = {
+    open: "",
+    applying: "warn",
+    applied: "ok",
+    rejected: "bad",
+    superseded: "bad",
+  }[p.state];
   return (
     <div className={`proposal card ${p.state}`}>
       <div className="spread">
@@ -182,9 +239,18 @@ function ProposalCard({ p }: { p: Proposal }) {
       {p.state === "open" &&
         (rejecting ? (
           <div className="stack">
-            <textarea placeholder="Why not? (optional; the lead sees it)" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <textarea
+              placeholder="Why not? (optional; the lead sees it)"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
             <div className="row">
-              <button className="danger" onClick={() => void api().rejectProposal(p.id, reason.trim() || undefined)}>
+              <button
+                className="danger"
+                onClick={() =>
+                  void api().rejectProposal(p.id, reason.trim() || undefined)
+                }
+              >
                 Reject
               </button>
               <button onClick={() => setRejecting(false)}>Cancel</button>
@@ -192,21 +258,32 @@ function ProposalCard({ p }: { p: Proposal }) {
           </div>
         ) : (
           <div className="row">
-            <button className="primary" onClick={() => void api().applyProposal(p.id)}>
+            <button
+              className="primary"
+              onClick={() => void api().applyProposal(p.id)}
+            >
               Apply
             </button>
             <button onClick={() => setRejecting(true)}>Reject…</button>
           </div>
         ))}
-      {p.state === "applying" && <p className="muted">The lead is making the change in the docs…</p>}
+      {p.state === "applying" && (
+        <p className="muted">The lead is making the change in the docs…</p>
+      )}
       {p.reason && (
         <p className="small">
-          <b>{p.state === "rejected" ? "Your reason:" : "The lead:"}</b> {p.reason}
+          <b>{p.state === "rejected" ? "Your reason:" : "The lead:"}</b>{" "}
+          {p.reason}
         </p>
       )}
       {p.state === "applied" && (
         <>
-          <p className="small muted">Applied in {p.commits.map((c) => c.replace(/@([0-9a-f]{7})[0-9a-f]*/, "@$1")).join(", ") || "the docs"}</p>
+          <p className="small muted">
+            Applied in{" "}
+            {p.commits
+              .map((c) => c.replace(/@([0-9a-f]{7})[0-9a-f]*/, "@$1"))
+              .join(", ") || "the docs"}
+          </p>
           {p.diff && <Diff diff={p.diff} />}
         </>
       )}
@@ -214,10 +291,19 @@ function ProposalCard({ p }: { p: Proposal }) {
   );
 }
 
-function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boolean }) {
+function Conversation({
+  open,
+  leadWorking,
+}: {
+  open: TopicFull;
+  leadWorking: boolean;
+}) {
   const [text, setText] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const items = [...open.messages.map((m) => ({ at: m.at, kind: "m" as const, m })), ...open.proposals.map((p) => ({ at: p.createdAt, kind: "p" as const, p }))].sort((a, b) => a.at.localeCompare(b.at));
+  const items = [
+    ...open.messages.map((m) => ({ at: m.at, kind: "m" as const, m })),
+    ...open.proposals.map((p) => ({ at: p.createdAt, kind: "p" as const, p })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
   const last = open.messages.at(-1);
   // Scrolls only the discussion, never the page. (Braces matter in effects: newer Chromium returns a
   // Promise from scrollIntoView, which React would take for a cleanup.)
@@ -232,23 +318,40 @@ function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boo
         </p>
       )}
       <div className="messages" ref={list}>
-        {items.length === 0 && <p className="muted">Nothing yet. Write to the lead below.</p>}
+        {items.length === 0 && (
+          <p className="muted">Nothing yet. Write to the lead below.</p>
+        )}
         {items.map((it) =>
           it.kind === "m" ? (
             <div key={`m${it.m.id}`} className={`msg ${it.m.from}`}>
               <div className="small muted">
-                {it.m.from === "lead" ? "Lead" : "You"} · {new Date(it.m.at).toLocaleString()}
+                {it.m.from === "lead" ? "Lead" : "You"} ·{" "}
+                {new Date(it.m.at).toLocaleString()}
               </div>
-              {it.m.from === "lead" ? <Markdown text={it.m.text} /> : <div style={{ whiteSpace: "pre-wrap" }}>{it.m.text}</div>}
+              {it.m.from === "lead" ? (
+                <Markdown text={it.m.text} />
+              ) : (
+                <div style={{ whiteSpace: "pre-wrap" }}>{it.m.text}</div>
+              )}
             </div>
           ) : (
             <ProposalCard key={`p${it.p.id}`} p={it.p} />
           ),
         )}
-        {last?.from === "owner" && <p className="muted small waiting">{leadWorking ? "The lead is working on something else; it answers this next." : "Waiting for the lead…"}</p>}
+        {last?.from === "owner" && (
+          <p className="muted small waiting">
+            {leadWorking
+              ? "The lead is working on something else; it answers this next."
+              : "Waiting for the lead…"}
+          </p>
+        )}
       </div>
       <div className="compose">
-        <textarea placeholder="Write to the lead…" value={text} onChange={(e) => setText(e.target.value)} />
+        <textarea
+          placeholder="Write to the lead…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
         <button
           className="primary"
           disabled={!text.trim()}
@@ -265,7 +368,9 @@ function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boo
 }
 
 function HistoryView() {
-  const [items, setItems] = useState<Extract<HostMessage, { type: "history" }>["items"] | null>(null);
+  const [items, setItems] = useState<
+    Extract<HostMessage, { type: "history" }>["items"] | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     void api()
@@ -278,18 +383,27 @@ function HistoryView() {
   }, []);
   if (error) return <div className="error">{error}</div>;
   if (!items) return <p className="muted">Loading…</p>;
-  if (!items.length) return <p className="muted">No changes to the plan yet. Every commit touching the plan's documents shows here, with its diff.</p>;
+  if (!items.length)
+    return (
+      <p className="muted">
+        No changes to the plan yet. Every commit touching the plan's documents
+        shows here, with its diff.
+      </p>
+    );
   return (
     <div className="stack">
       {items.map((h) => (
         <div key={h.id} className="card">
           <div className="spread">
             <b>{h.why}</b>
-            <span className="muted small">{new Date(h.at).toLocaleString()}</span>
+            <span className="muted small">
+              {new Date(h.at).toLocaleString()}
+            </span>
           </div>
           <p className="muted small">
             {h.commit.replace(/@([0-9a-f]{7})[0-9a-f]*/, "@$1")}
-            {h.proposalId ? ` · proposal ${h.proposalId}` : ""} · {h.files.join(", ")}
+            {h.proposalId ? ` · proposal ${h.proposalId}` : ""} ·{" "}
+            {h.files.join(", ")}
           </p>
           <Diff diff={h.diff} />
         </div>
@@ -310,7 +424,8 @@ export function Planning({ s }: { s: SessionState }) {
   }, []);
 
   // Open "Feature order" when nothing is open yet.
-  const first = p.topics.find((t) => t.subject === "Feature order") ?? p.topics[0];
+  const first =
+    p.topics.find((t) => t.subject === "Feature order") ?? p.topics[0];
   useEffect(() => {
     if (isOwner && !p.open && first) void api().openTopic(first.id);
   }, [isOwner, p.open, first?.id]);
@@ -336,7 +451,10 @@ export function Planning({ s }: { s: SessionState }) {
     const t = p.topics.find((x) => x.feature === key);
     return t ? (p.unread[t.id] ?? 0) : 0;
   };
-  const feature = sel?.kind === "feature" ? s.overview?.features.find((f) => f.key === sel.key) : undefined;
+  const feature =
+    sel?.kind === "feature"
+      ? s.overview?.features.find((f) => f.key === sel.key)
+      : undefined;
   const general = p.topics.filter((t) => !t.feature);
 
   return (
@@ -347,21 +465,44 @@ export function Planning({ s }: { s: SessionState }) {
             <h2>Topics</h2>
             <ul className="order topics" aria-label="Topics">
               {general.map((t) => (
-                <li key={t.id} className={sel?.kind === "topic" && sel.id === t.id ? "selected" : ""}>
-                  <button className="item" aria-current={sel?.kind === "topic" && sel.id === t.id ? "true" : undefined} onClick={() => selectTopic(t.id)}>
+                <li
+                  key={t.id}
+                  className={
+                    sel?.kind === "topic" && sel.id === t.id ? "selected" : ""
+                  }
+                >
+                  <button
+                    className="item"
+                    aria-current={
+                      sel?.kind === "topic" && sel.id === t.id
+                        ? "true"
+                        : undefined
+                    }
+                    onClick={() => selectTopic(t.id)}
+                  >
                     <span className="grow">{t.subject}</span>
-                    {t.startedBy === "lead" && <span className="muted small">lead</span>}
-                    {p.unread[t.id] ? <span className="badge">{p.unread[t.id]}</span> : null}
+                    {t.startedBy === "lead" && (
+                      <span className="muted small">lead</span>
+                    )}
+                    {p.unread[t.id] ? (
+                      <span className="badge">{p.unread[t.id]}</span>
+                    ) : null}
                   </button>
                 </li>
               ))}
               <li className={sel?.kind === "history" ? "selected" : ""}>
-                <button className="item" onClick={() => setPick({ kind: "history" })}>
+                <button
+                  className="item"
+                  onClick={() => setPick({ kind: "history" })}
+                >
                   <span className="grow">History</span>
                 </button>
               </li>
               <li className={sel?.kind === "new" ? "selected" : ""}>
-                <button className="item" onClick={() => setPick({ kind: "new" })}>
+                <button
+                  className="item"
+                  onClick={() => setPick({ kind: "new" })}
+                >
                   <span className="grow">+ New topic</span>
                 </button>
               </li>
@@ -370,9 +511,19 @@ export function Planning({ s }: { s: SessionState }) {
         )}
         <div className="card plan-card">
           <h2>Plan order</h2>
-          <p className="muted small">{isOwner ? "Drag a feature by its ⠿ grip to reorder; click it to discuss it." : "Click a feature to see it. The owner discusses the plan with the lead."}</p>
+          <p className="muted small">
+            {isOwner
+              ? "Drag a feature by its ⠿ grip to reorder; click it to discuss it."
+              : "Click a feature to see it. The owner discusses the plan with the lead."}
+          </p>
           <div className="plan-scroll">
-            <OrderList s={s} isOwner={isOwner} selected={feature?.key ?? null} onSelect={selectFeature} unreadOf={unreadOf} />
+            <OrderList
+              s={s}
+              isOwner={isOwner}
+              selected={feature?.key ?? null}
+              onSelect={selectFeature}
+              unreadOf={unreadOf}
+            />
           </div>
         </div>
       </div>
@@ -380,7 +531,12 @@ export function Planning({ s }: { s: SessionState }) {
         {sel?.kind === "new" && (
           <div className="card stack">
             <h2>New topic</h2>
-            <input type="text" placeholder="Subject, e.g. Release in spring?" value={subject} onChange={(e) => setSubject(e.target.value)} />
+            <input
+              type="text"
+              placeholder="Subject, e.g. Release in spring?"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+            />
             <div className="row">
               <button
                 className="primary"
@@ -408,7 +564,12 @@ export function Planning({ s }: { s: SessionState }) {
           (feature ? (
             <>
               <FeatureHeader s={s} f={feature} isOwner={isOwner} />
-              {isOwner && (p.open?.topic.feature === feature.key ? <Conversation open={p.open} leadWorking={p.leadWorking} /> : <p className="muted">Loading…</p>)}
+              {isOwner &&
+                (p.open?.topic.feature === feature.key ? (
+                  <Conversation open={p.open} leadWorking={p.leadWorking} />
+                ) : (
+                  <p className="muted">Loading…</p>
+                ))}
             </>
           ) : (
             <p className="muted">This feature is no longer in the overview.</p>
@@ -422,7 +583,13 @@ export function Planning({ s }: { s: SessionState }) {
           ) : (
             <p className="muted">Loading…</p>
           ))}
-        {!sel && <p className="muted">{isOwner ? "Loading…" : "Pick a feature on the left to see what it is about."}</p>}
+        {!sel && (
+          <p className="muted">
+            {isOwner
+              ? "Loading…"
+              : "Pick a feature on the left to see what it is about."}
+          </p>
+        )}
       </div>
     </div>
   );

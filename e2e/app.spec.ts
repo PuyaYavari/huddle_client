@@ -260,7 +260,7 @@ test("the owner: invites and developers", async () => {
     // Reorder with the arrows; the lead is asked to write it down (decision 7).
     // One feature at a time on the right (decision 8): its details, then its topic.
     const order = page.getByRole("list", { name: "Plan order" });
-    await expect(order.locator(".group-label")).toHaveText("Villager AI");
+    await expect(order.locator("li").filter({ hasText: "Villager AI: mind" }).locator(".item-group")).toHaveText("Villager AI");
     await order.getByRole("button", { name: /Languages/ }).click();
     await expect(page.getByRole("heading", { name: "Languages" })).toBeVisible();
     await expect(page.getByText("Translations.")).toBeVisible();

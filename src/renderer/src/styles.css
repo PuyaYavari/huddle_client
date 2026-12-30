@@ -176,9 +176,13 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .order li { padding: 0; border-bottom: none; }
 .order li.selected { background: var(--accent-soft); }
 .order button.item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; min-width: 0; }
-.order button.item .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.order li.group-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); padding: 10px 8px 2px; }
-.order li.in-group { border-left: 3px solid var(--accent); margin-left: 4px; border-radius: 0 6px 6px 0; }
+.order button.item .grow { overflow: hidden; }
+.order .name { display: flex; flex-direction: column; min-width: 0; }
+.order .item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order .item-group { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ol.order[aria-label="Plan order"] { display: flex; flex-direction: column; gap: 6px; }
+ol.order[aria-label="Plan order"] > li { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+ol.order[aria-label="Plan order"] > li.selected { border-color: var(--accent); background: var(--accent-soft); }
 .order.topics { margin-bottom: 12px; }
 .plan-feature h2 { margin: 0 0 2px; }
 .plan-feature .description { max-height: 9em; overflow: auto; }
@@ -190,11 +194,11 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .order li.dragging { opacity: 0.35; outline: 1px dashed var(--accent); }
 .order li { position: relative; }
 .order li.drop-before::before, .order li.drop-after::after { content: ""; position: absolute; left: 6px; right: 0; height: 3px; border-radius: 3px; background: var(--accent); pointer-events: none; z-index: 1; }
-.order li.drop-before::before { top: -2px; }
-.order li.drop-after::after { bottom: -2px; }
+.order li.drop-before::before { top: -5px; }
+.order li.drop-after::after { bottom: -5px; }
 .order li.drop-before > button.item::before, .order li.drop-after > button.item::after { content: ""; position: absolute; left: 0; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); background: var(--panel); pointer-events: none; z-index: 2; }
-.order li.drop-before > button.item::before { top: -6px; }
-.order li.drop-after > button.item::after { bottom: -6px; }
+.order li.drop-before > button.item::before { top: -9px; }
+.order li.drop-after > button.item::after { bottom: -9px; }
 button.icon { padding: 0 6px; min-width: 0; }
 .nowrap { flex-wrap: nowrap; }
 .tabs.wrap { flex-wrap: wrap; }
