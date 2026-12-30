@@ -1,6 +1,8 @@
-// Draws the app's icons as PNGs (client 0004): a rounded square with a white "H" (two people
-// side by side joined by a bar), in blue (normal), orange (something waits for you) and grey
-// (offline). Run: node scripts/make-icons.mjs. No dependencies: a tiny PNG writer with zlib.
+// Draws the app's icons as PNGs (client 0004): a rounded square with a hub and its team (the
+// host in the middle, white, joined by lines to three lighter developer dots), in blue (normal),
+// orange (something waits for you) and grey (offline). Chosen by Puya on 2026-12-30 over speech
+// bubbles, a huddle ring and a plain H (the first icon, two figures joined into an H, read badly).
+// Run: node scripts/make-icons.mjs. No dependencies: a tiny PNG writer with zlib.
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 
@@ -36,28 +38,39 @@ function png(size, pixel) {
 }
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 
-/** Coverage of the shape at (x, y) in a unit square, with 4x4 supersampling for smooth edges. */
+/** The icon at (x, y): 4x4 supersampling per pixel for smooth edges. Shapes in a unit square. */
 function icon(size, color) {
-  const [cr, cg, cb] = hex(color);
+  const base = hex(color);
+  const tint = base.map((c) => Math.round(c + (255 - c) * 0.7)); // the developer dots
+  const white = [255, 255, 255];
   const inRounded = (u, v) => {
     const r = 0.22, m = 0.04;
     const cx = Math.min(Math.max(u, m + r), 1 - m - r), cy = Math.min(Math.max(v, m + r), 1 - m - r);
     return (u - cx) ** 2 + (v - cy) ** 2 <= r * r && u >= m && u <= 1 - m && v >= m && v <= 1 - m;
   };
-  const inH = (u, v) => {
-    const head = (hx) => (u - hx) ** 2 + (v - 0.3) ** 2 <= 0.075 ** 2;
-    const leg = (hx) => Math.abs(u - hx) <= 0.07 && v >= 0.4 && v <= 0.8;
-    const bar = u >= 0.3 && u <= 0.7 && Math.abs(v - 0.56) <= 0.055;
-    return head(0.3) || head(0.7) || leg(0.3) || leg(0.7) || bar;
+  const disc = (u, v, x, y, r) => (u - x) ** 2 + (v - y) ** 2 <= r * r;
+  // Distance from (u, v) to the segment (x1, y1)-(x2, y2): a line with round ends.
+  const line = (u, v, x1, y1, x2, y2, w) => {
+    const dx = x2 - x1, dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((u - x1) * dx + (v - y1) * dy) / (dx * dx + dy * dy)));
+    return (u - x1 - t * dx) ** 2 + (v - y1 - t * dy) ** 2 <= (w / 2) ** 2;
+  };
+  const team = [[0.5, 0.2], [0.78, 0.68], [0.22, 0.68]];
+  const colorAt = (u, v) => {
+    if (!inRounded(u, v)) return null;
+    if (disc(u, v, 0.5, 0.5, 0.14)) return white;
+    if (team.some(([x, y]) => disc(u, v, x, y, 0.09))) return tint;
+    if (team.some(([x, y]) => line(u, v, 0.5, 0.5, x, y, 0.06))) return white;
+    return base;
   };
   return png(size, (x, y) => {
-    let bg = 0, fg = 0;
+    let n = 0;
+    const sum = [0, 0, 0];
     for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-      const u = (x - 0.5 + (i + 0.5) / 4) / size, v = (y - 0.5 + (j + 0.5) / 4) / size;
-      if (inRounded(u, v)) { bg++; if (inH(u, v)) fg++; }
+      const c = colorAt((x - 0.5 + (i + 0.5) / 4) / size, (y - 0.5 + (j + 0.5) / 4) / size);
+      if (c) { n++; sum[0] += c[0]; sum[1] += c[1]; sum[2] += c[2]; }
     }
-    const a = bg / 16, f = bg ? fg / bg : 0;
-    return [Math.round(cr + (255 - cr) * f), Math.round(cg + (255 - cg) * f), Math.round(cb + (255 - cb) * f), Math.round(a * 255)];
+    return n ? [...sum.map((v) => Math.round(v / n)), Math.round((n / 16) * 255)] : [0, 0, 0, 0];
   });
 }
 

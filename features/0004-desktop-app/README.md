@@ -59,7 +59,8 @@ Replace the terminal client with an Electron desktop app for developers and the 
 - **Packaging:** electron-builder 26, NSIS one-click per-user installer `release/Huddle-Setup-<version>.exe` (155 MB with MinGit), unsigned (product 0002 decision 8); `npm run dist` fetches MinGit first (`scripts/fetch-mingit.mjs`, latest Git for Windows release, into `resources/mingit`, not committed). In the packaged app `HUDDLE_GIT` points at the bundled `git.exe`. Icons are generated (`scripts/make-icons.mjs`).
 - **Auto-update:** electron-updater's generic provider, pointed at the joined host's `/app/` with the token as a Bearer header; only in the packaged app.
 - **npm 12** runs install scripts only when allowed: `allowScripts` lists esbuild and electron-winstaller; Electron's own binary is fetched with `node node_modules/electron/install.js` after a fresh install.
-- `CLIENT_VERSION` and the app's version are 0.2.1 (0.2.0 was the first build, tried on 2026-12-30).
+- `CLIENT_VERSION` and the app's version are 0.2.2 (0.2.0 was the first build, tried on 2026-12-30; 0.2.1 the fixes below).
+- **0.2.2: a new icon.** The first icon (two figures joined into an "H") read badly; Puya chose "hub and team" (the host as a white centre joined by lines to three lighter developer dots) over two speech bubbles, a huddle ring seen from above, a question in a bubble, a plain H and three overlapping circles (2026-12-30). `scripts/make-icons.mjs` draws it in blue, orange (something waits) and grey (offline).
 - **0.2.1 fixes from the first real try:** the batch view is keyed by its batch id, so a batch arriving right behind "Submit and get next batch" starts at its first question; drafts are only what the developer chose (`Session.stopBatch` sends the finished ones with `stop: true`); the theme is Electron's `nativeTheme.themeSource`, which the window's `prefers-color-scheme` styles follow; an option label ending in "(Recommended)" loses it next to the tag.
 
 ## Open questions
