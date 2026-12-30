@@ -152,6 +152,12 @@ export class Session {
     this.state = { ...this.state, recommendations: this.loadRecommendations() };
   }
 
+  /** The copy to run commands in, once known: after the folder is picked, or the codebase itself on the host's computer (client 0004 decisions 16, 18). */
+  setWorkspace(workspace: Workspace | undefined): void {
+    this.options.workspace = workspace;
+    this.set({});
+  }
+
   static draftFileFor(address: string): string {
     return join(configDir(), "drafts", `${address.replace(/[^a-z0-9]+/gi, "_")}.json`);
   }
@@ -431,7 +437,7 @@ export class Session {
   private commandArrived(m: CommandMsg): void {
     const host = this.options.host ?? "";
     if (!this.options.workspace) {
-      void this.transport.request({ type: "command.decision", commandId: m.commandId, decision: "declined", reason: "this client can't run commands" }).catch(() => {});
+      void this.transport.request({ type: "command.decision", commandId: m.commandId, decision: "declined", reason: "there's no copy of the code on this computer yet" }).catch(() => {});
       return;
     }
     const changedFrom = this.allowList.changedSinceAllowed(host, m.name, m.run) ?? undefined;

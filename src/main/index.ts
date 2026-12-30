@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Tray } from "electron";
 import updaterPkg from "electron-updater";
 import { CALLS, CHANNEL, type CallName, type HuddleApi } from "../shared/api.js";
-import { ClientService, defaultFolder } from "./service.js";
+import { ClientService, defaultPlace } from "./service.js";
 
 const { autoUpdater } = updaterPkg;
 
@@ -149,20 +149,22 @@ service.on("updateSource", pointUpdater);
 const handlers: Record<CallName, (...args: never[]) => unknown> = {
   snapshot: () => service.snapshot(),
   parseInvite: (text: string) => service.parseInvite(text),
-  defaultFolder: (codebase: string | null) => defaultFolder(codebase),
+  defaultPlace: () => defaultPlace(),
   pickFolder: async (current: string) => {
-    const r = await dialog.showOpenDialog(win!, { title: "Where should your copy of the project go?", defaultPath: current, properties: ["openDirectory", "createDirectory", "promptToCreate"] });
+    const r = await dialog.showOpenDialog(win!, { title: "Where should Huddle put your copy of the project?", defaultPath: current, properties: ["openDirectory", "createDirectory", "promptToCreate"] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   },
-  checkFolder: (host: string, folder: string) => service.checkFolder(host, folder),
+  checkPlace: (place: string) => service.checkPlace(place),
   join: (req: Parameters<HuddleApi["join"]>[0]) => service.join(req),
+  chooseFolder: (place: string) => service.chooseFolder(place),
+  retryCopy: () => service.retryCopy(),
   runChecks: () => service.runChecks(),
   setSettings: (patch: Parameters<HuddleApi["setSettings"]>[0]) => {
     const s = service.setSettings(patch);
     nativeTheme.themeSource = s.theme;
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.startWithWindows, args: ["--hidden"] });
   },
-  moveFolder: (folder: string) => service.moveFolder(folder),
+  moveFolder: (place: string) => service.moveFolder(place),
   leaveHost: () => service.leaveHost(),
   openFolder: async () => {
     const f = service.snapshot().folder;

@@ -17,20 +17,31 @@ export interface UpdateProgress {
   error?: string;
 }
 
+/** The copy of the codebase on this computer (client 0004 decisions 16-18). */
+export interface CopyState {
+  /** none: no folder yet; cloning: getting the code; local: the host's computer, the codebase itself. */
+  state: "none" | "cloning" | "ready" | "error" | "local";
+  /** git's stage while cloning, e.g. "Receiving objects", with its percent. */
+  stage?: string;
+  percent?: number;
+  error?: string;
+}
+
 /** Everything the window shows. */
 export interface Snapshot {
-  /** setup: no host joined yet (or leaving one); client: connected or connecting. */
-  phase: "setup" | "client";
+  /** setup: no host joined yet (or leaving one); folder: joined, the place for the copy is asked; client: connected or connecting. */
+  phase: "setup" | "folder" | "client";
   appVersion: string;
-  /** The joined host (ws://...), its folder for the copy of the codebase. */
+  /** The joined host (ws://...), the folder of the copy of the codebase (the codebase itself on the host's computer). */
   host: string | null;
   folder: string | null;
+  copy: CopyState;
   session: SessionState | null;
   settings: Settings;
   update: UpdateProgress;
   /** Results of the last check of what the codebase needs (null until checked). */
   checks: ToolCheck[] | null;
-  /** A problem shown on the setup screen (bad folder, refused invite...). */
+  /** A problem shown on the setup screen (refused invite, bad address...). */
   setupError: string | null;
 }
 
@@ -38,7 +49,6 @@ export interface Snapshot {
 export interface JoinRequest {
   host: string;
   code: string;
-  folder: string;
 }
 
 export type OwnerRequest = WithoutId<Extract<ClientMessage, { type: "invite.create" | "developer.revoke" | "developers.list" | "queue.list" | "question.handOn" | "activity.list" | "jobs.list" | "job.cancel" }>>;
@@ -49,13 +59,20 @@ export interface HuddleApi {
 
   // setup and settings (decisions 7, 8)
   parseInvite(text: string): Promise<{ host: string; code: string } | null>;
-  defaultFolder(codebase: string | null): Promise<string>;
+  /** Where copies go by default: Documents\Huddle. */
+  defaultPlace(): Promise<string>;
   pickFolder(current: string): Promise<string | null>;
-  checkFolder(host: string, folder: string): Promise<string | null>;
+  /** The copy's folder in a place (<place>\<codebase>) and why it can't be used, if so. */
+  checkPlace(place: string): Promise<{ folder: string; error: string | null }>;
   join(request: JoinRequest): Promise<void>;
+  /** After joining: puts the copy in <place>\<codebase> and gets the code at once; returns an error or null. */
+  chooseFolder(place: string): Promise<string | null>;
+  /** Tries getting the code again after a failed clone. */
+  retryCopy(): Promise<void>;
   runChecks(): Promise<void>;
   setSettings(settings: Partial<Settings>): Promise<void>;
-  moveFolder(folder: string): Promise<string | null>;
+  /** Moves the copy to <place>\<codebase> and gets the code there at once. */
+  moveFolder(place: string): Promise<string | null>;
   leaveHost(): Promise<void>;
   openFolder(): Promise<void>;
 
@@ -101,10 +118,12 @@ export const CHANNEL = {
 export const CALLS = [
   "snapshot",
   "parseInvite",
-  "defaultFolder",
+  "defaultPlace",
   "pickFolder",
-  "checkFolder",
+  "checkPlace",
   "join",
+  "chooseFolder",
+  "retryCopy",
   "runChecks",
   "setSettings",
   "moveFolder",

@@ -8,28 +8,37 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
   const [moveError, setMoveError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const s = snap.session!;
+  const local = snap.copy.state === "local";
   return (
     <div className="stack">
       <h1>Settings</h1>
 
       <div className="card stack">
-        <h2>Your copy of the project</h2>
+        <h2>{local ? "The codebase" : "Your copy of the project"}</h2>
         <p>
-          <code>{snap.folder}</code>
+          <code>{snap.folder ?? "not picked yet"}</code>
         </p>
+        {local && <p className="muted small">This is the host's computer, so Huddle uses the codebase itself: commands run there, after any build in progress.</p>}
         <div className="row">
           <button onClick={() => void api().openFolder()}>Open folder</button>
-          <button
-            onClick={async () => {
-              const picked = await api().pickFolder(snap.folder ?? "");
-              if (!picked) return;
-              setMoveError(await api().moveFolder(picked));
-            }}
-          >
-            Move…
-          </button>
+          {!local && (
+            <button
+              onClick={async () => {
+                const picked = await api().pickFolder(snap.folder ?? "");
+                if (!picked) return;
+                setMoveError(await api().moveFolder(picked));
+              }}
+            >
+              Move…
+            </button>
+          )}
         </div>
-        <p className="muted small">Moving takes effect from the next command. Move the old folder's contents there yourself to keep its build cache, or let Huddle fetch a fresh copy.</p>
+        {!local && (
+          <p className="muted small">
+            Pick a place: Huddle gets a fresh copy into a {s.codebase ?? "project"} folder there at once and uses it from then on. The old folder stays as it is; delete it
+            yourself when you no longer need it.
+          </p>
+        )}
         {moveError && <div className="error">{moveError}</div>}
       </div>
 
@@ -91,7 +100,7 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
 
       <div className="card stack">
         <h2>Leave this host</h2>
-        <p className="muted">Signs this computer out of {snap.host?.replace(/^ws:\/\/|\/ws$/g, "")}. Your copy of the project stays on disk. You need a new invite to come back.</p>
+        <p className="muted">Signs this computer out of {snap.host?.replace(/^ws:\/\/|\/ws$/g, "")}. {local ? "The codebase isn't touched." : "Your copy of the project stays on disk."} You need a new invite to come back.</p>
         <div>
           <button
             className="danger"

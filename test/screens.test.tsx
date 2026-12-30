@@ -19,6 +19,7 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
     appVersion: "0.2.0",
     host: "ws://100.1.2.3:7420/ws",
     folder: "D:\\Huddle\\Game",
+    copy: { state: "ready" },
     session: session?.getState() ?? null,
     settings: { startWithWindows: false, theme: "system" },
     update: { state: "idle" },
@@ -33,8 +34,9 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
       const m = /Host: (\S+) · Code: ([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(text);
       return m ? { host: m[1]!, code: m[2]! } : null;
     },
-    defaultFolder: async () => "C:\\Users\\a\\Documents\\Huddle\\Game",
-    checkFolder: async () => null,
+    defaultPlace: async () => "C:\\Users\\a\\Documents\\Huddle",
+    checkPlace: async (place: string) => ({ folder: `${place}\\Game`, error: place.includes("taken") ? "taken already exists and isn't a copy from this host. Pick another place." : null }),
+    chooseFolder: async () => null,
   };
   for (const name of ["requestBatch", "setDraft", "submit", "stopBatch", "clarify", "messageLead", "decideCommand", "reportCommand", "stopCommand", "approvalDecision", "ownerRequest"] as const)
     (delegated as Record<string, unknown>)[name] = (...args: unknown[]) => (session as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
@@ -72,20 +74,57 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("setup (decision 7)", () => {
-  it("takes the host and code from a pasted invite, then the folder, then joins", async () => {
+describe("setup (decisions 7, 16, 18)", () => {
+  it("takes the host and code from a pasted invite and joins", async () => {
     const { api, calls } = fakeApi(null);
     await show(api);
-    expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Join" })).toHaveProperty("disabled", true);
     fireEvent.change(screen.getByPlaceholderText(/Join Huddle/), { target: { value: "Join Huddle: install it from http://x/download\nHost: 100.1.2.3:7420 · Code: ABCD-EF12 (single use)" } });
     await act(() => tick(10));
     expect(screen.getByPlaceholderText("Code")).toHaveProperty("value", "ABCD-EF12");
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
-    await act(() => tick(300));
-    expect(screen.getByText(/Where your copy of the project goes/)).toBeTruthy();
-    expect(screen.getByDisplayValue("C:\\Users\\a\\Documents\\Huddle\\Game")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Join" }));
-    expect(calls.find((c) => c.name === "join")!.args[0]).toEqual({ host: "100.1.2.3:7420", code: "ABCD-EF12", folder: "C:\\Users\\a\\Documents\\Huddle\\Game" });
+    expect(calls.find((c) => c.name === "join")!.args[0]).toEqual({ host: "100.1.2.3:7420", code: "ABCD-EF12" });
+  });
+
+  it("after joining, asks for a place and gets the code into <place>\\<project>", async () => {
+    const { s } = connected();
+    const { api, calls } = fakeApi(s, { phase: "folder", folder: null, copy: { state: "none" } });
+    await show(api);
+    await act(() => tick(300));
+    expect(screen.getByRole("heading", { name: "Where should your copy of Game go?" })).toBeTruthy();
+    expect(screen.getByDisplayValue("C:\\Users\\a\\Documents\\Huddle")).toBeTruthy();
+    expect(screen.getByText("C:\\Users\\a\\Documents\\Huddle\\Game")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Place"), { target: { value: "D:\\taken" } });
+    await act(() => tick(300));
+    expect(screen.getByText(/isn't a copy from this host/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Get the code" })).toHaveProperty("disabled", true);
+    fireEvent.change(screen.getByLabelText("Place"), { target: { value: "D:\\Proj" } });
+    await act(() => tick(300));
+    fireEvent.click(screen.getByRole("button", { name: "Get the code" }));
+    await act(() => tick(10));
+    expect(calls.find((c) => c.name === "chooseFolder")!.args[0]).toBe("D:\\Proj");
+  });
+
+  it("shows the clone's progress, and a failed clone with Try again", async () => {
+    const { s } = connected();
+    await show(fakeApi(s, { copy: { state: "cloning", stage: "Receiving objects", percent: 40 } }).api);
+    expect(screen.getByText(/Receiving objects 40%/)).toBeTruthy();
+    cleanup();
+    const { api, calls } = fakeApi(s, { copy: { state: "error", error: "couldn't get the code: host unreachable" } });
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(calls.some((c) => c.name === "retryCopy")).toBe(true);
+  });
+
+  it("on the host's computer: Changes has nothing to send and Settings can't move the codebase", async () => {
+    const { s } = connected();
+    await show(fakeApi(s, { copy: { state: "local" }, folder: "D:\\Proj\\Game" }).api);
+    fireEvent.click(screen.getByRole("button", { name: "Changes" }));
+    expect(screen.getByRole("heading", { name: "You're on the host's computer" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Send as recommendation" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByRole("heading", { name: "The codebase" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move…" })).toBeNull();
   });
 });
 

@@ -51,7 +51,8 @@ test.beforeAll(async () => {
   store = new Store(":memory:");
   desk = new Desk({ store, codebase });
   apps = new AppReleases(join(base, "data"), { watchMs: 200 });
-  host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, app: apps });
+  // Everything here connects from this computer; the developer's test acts as another one, the owner's as the host's own (decision 18).
+  host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, app: apps, localDevelopers: false });
   commands = new CommandCenter({ store, codebase, dataDir: join(base, "data"), send: (id, m) => host.sendTo(id, m as never) });
   host.use(commands);
   const [bound] = await host.start();
@@ -86,25 +87,39 @@ async function launch(name: string): Promise<{ app: ElectronApplication; page: P
 
 const shot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
 
-async function join_(page: Page, name: string, role: "owner" | "developer") {
+/** Joins with an invite; `place` is where the copy goes (decision 16), none on the host's computer (decision 18). */
+async function join_(page: Page, name: string, role: "owner" | "developer", place?: string) {
   const { code, invite } = store.createInvite({ name, role }, new Date());
   await expect(page.getByRole("heading", { name: "Welcome to Huddle" })).toBeVisible();
   await page.getByPlaceholder(/Join Huddle/).fill(inviteMessage(address, code, invite.expiresAt));
   await expect(page.getByPlaceholder("Code", { exact: true })).toHaveValue(code);
   await shot(page, `${name}-01-setup-invite`);
-  await page.getByRole("button", { name: "Next" }).click();
-  const folder = page.locator(".setup input[type=text]");
-  await folder.fill(join(base, `${name}-copy`));
-  await shot(page, `${name}-02-setup-folder`);
   await page.getByRole("button", { name: "Join" }).click();
+  if (place) {
+    await expect(page.getByRole("heading", { name: "Where should your copy of SampleGame go?" })).toBeVisible();
+    await page.getByLabel("Place").fill(place);
+    await expect(page.getByText("The code goes into")).toContainText(join(place, "SampleGame"));
+    await shot(page, `${name}-02-setup-folder`);
+    await page.getByRole("button", { name: "Get the code" }).click();
+  }
   await expect(page.locator(".brand")).toContainText("SampleGame");
 }
 
 test("a developer: setup, questions, a command, messages, an update", async () => {
   const { app, page } = await launch("adrian");
   try {
-    await join_(page, "Adrian", "developer");
+    await join_(page, "Adrian", "developer", join(base, "adrian-place"));
     await expect(page.getByText("No questions waiting")).toBeVisible();
+    // The code comes at once, and the copy refuses commits and pushes (decisions 16, 17).
+    const copy = join(base, "adrian-place", "SampleGame");
+    await expect.poll(() => existsSync(join(copy, "README.md")), { timeout: 20_000 }).toBe(true);
+    await expect(page.getByText("Getting the code")).toHaveCount(0, { timeout: 20_000 });
+    writeFileSync(join(copy, "README.md"), "# Sample game, changed\n");
+    g(copy, "add", "-A");
+    expect(() => g(copy, "-c", "user.name=A", "-c", "user.email=a@b", "commit", "-qm", "mine")).toThrow(/don't commit or push/);
+    expect(() => g(copy, "push", "origin", "HEAD:refs/heads/x")).toThrow();
+    g(copy, "reset", "-q");
+    g(copy, "checkout", "--", "README.md");
     await shot(page, "adrian-03-idle");
 
     // Questions, step by step (decisions 1, 13)
@@ -180,7 +195,16 @@ test("a developer: setup, questions, a command, messages, an update", async () =
 test("the owner: invites and developers", async () => {
   const { app, page } = await launch("puya");
   try {
+    // The owner's app runs on the host's computer: no folder step, the codebase itself (decision 18).
+    (host as unknown as { localDevelopers: boolean }).localDevelopers = true;
     await join_(page, "Puya", "owner");
+    await page.getByRole("button", { name: "Changes" }).click();
+    await expect(page.getByRole("heading", { name: "You're on the host's computer" })).toBeVisible();
+    await page.locator(".statusbar").getByRole("button", { name: "Settings" }).click();
+    await expect(page.getByRole("heading", { name: "The codebase" })).toBeVisible();
+    await expect(page.getByText(join(base, "SampleGame"))).toBeVisible();
+    await expect(page.getByRole("button", { name: "Move…" })).toHaveCount(0);
+    await shot(page, "puya-00-local-settings");
     await page.getByRole("button", { name: "Owner" }).click();
     await page.getByRole("button", { name: "Invites" }).click();
     await page.getByPlaceholder("Their name").fill("Sam");

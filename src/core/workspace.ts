@@ -1,9 +1,11 @@
 // The client's own clone of a host's codebase (host 0004 decision 2) and the commands run in
 // it (client 0003). The code only ever comes from the host, read-only (product decision 20):
-// there is no push here. Local changes are put aside before a fetch (decision 4) and can be
-// sent to the host as a recommended code change (product decision 28).
+// the clone refuses commits and pushes (client 0004 decision 17). Local changes are put aside
+// before a fetch (decision 4) and can be sent to the host as a recommended code change
+// (product decision 28). On the host's own computer the codebase itself is used (LocalWorkspace,
+// client 0004 decision 18).
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { DIFF_MAX, FILE_MAX, TAIL_LINES } from "@huddle/protocol";
 import { configDir } from "./config.js";
@@ -22,6 +24,8 @@ export interface Workspace {
   collect(paths: string[], cwd?: string): { files: { path: string; data: Buffer }[]; skipped: { path: string; why: string }[] };
   /** The local changes as a diff against the checked-out commit (text files only). */
   diff(): Promise<{ base: string; diff: string; binary: string[] }>;
+  /** True on the host's own computer: the codebase itself, nothing to fetch or recommend. */
+  readonly local?: boolean;
 }
 
 /** The app's bundled MinGit when it sets HUDDLE_GIT (client 0004 decision 13), else git on the PATH. */
@@ -29,12 +33,15 @@ export function gitBinary(): string {
   return process.env.HUDDLE_GIT || "git";
 }
 
-function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number; out: string }> {
+function runGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv, onStderr?: (chunk: string) => void): Promise<{ code: number; out: string }> {
   return new Promise((done) => {
     const p = spawn(gitBinary(), args, { cwd, windowsHide: true, env: { ...process.env, ...env } });
     let out = "";
     p.stdout.on("data", (d: Buffer) => (out += d.toString()));
-    p.stderr.on("data", (d: Buffer) => (out += d.toString()));
+    p.stderr.on("data", (d: Buffer) => {
+      out += d.toString();
+      onStderr?.(d.toString());
+    });
     p.on("error", (e) => done({ code: 1, out: e.message }));
     p.on("close", (code) => done({ code: code ?? 1, out }));
   });
@@ -58,7 +65,24 @@ export function gitUrlFor(address: string): string {
   return `http://${u.host}/git/root`;
 }
 
-/** The clone's folder for a host: under the client's config folder unless HUDDLE_CLONES says otherwise. */
+/** The folder for a project's copy in a place the developer picked: <place>\<codebase> (client 0004 decision 16). */
+export function copyDirIn(place: string, codebase: string | null): string {
+  const safe = (codebase ?? "Project").replace(/[<>:"/\\|?*]+/g, "_") || "Project";
+  return join(resolve(place), safe);
+}
+
+/** What the guards print when someone commits or pushes in a copy (client 0004 decision 17). */
+export const GUARD_MESSAGE = "Huddle copies don't commit or push: send your changes from the Huddle app (Changes > Send as recommendation).";
+
+const GUARD_HOOKS = ["pre-commit", "pre-merge-commit", "pre-push"];
+
+/** How far a clone has got (git's own stages, e.g. "Receiving objects" 40%). */
+export interface CloneProgress {
+  stage: string;
+  percent?: number;
+}
+
+/** The terminal client's default folder for a host's clone: under the config folder unless HUDDLE_CLONES says otherwise. */
 export function cloneDirFor(address: string): string {
   const base = process.env.HUDDLE_CLONES ?? join(configDir(), "clones");
   return join(base, new URL(address).host.replace(/[^A-Za-z0-9.-]/g, "_"));
@@ -73,84 +97,18 @@ export async function unusableDir(dir: string, address: string): Promise<string 
   if (!existsSync(dir)) return undefined;
   if (!statSync(dir).isDirectory()) return `${dir} is a file, not a folder.`;
   if (!existsSync(join(dir, ".git"))) {
-    return readdirSync(dir).length === 0 ? undefined : `${dir} is not empty. Pick a new or empty folder, or one already cloned from this host.`;
+    return readdirSync(dir).length === 0 ? undefined : `${dir} already exists and isn't a copy from this host. Pick another place.`;
   }
   const origin = await runGit(dir, ["remote", "get-url", "origin"]);
   if (origin.code === 0 && origin.out.trim() === gitUrlFor(address)) return undefined;
-  return `${dir} is another clone${origin.code === 0 ? ` (from ${origin.out.trim()})` : ""}, not one from this host. Pick a new or empty folder.`;
+  return `${dir} is another clone${origin.code === 0 ? ` (from ${origin.out.trim()})` : ""}, not one from this host. Pick another place.`;
 }
 
-export class GitWorkspace implements Workspace {
-  readonly dir: string;
-  private readonly url: string;
-  private readonly token: () => string;
-
-  private readonly address: string;
-
-  constructor(address: string, token: string | (() => string), dir = cloneDirFor(address)) {
-    this.dir = dir;
-    this.address = address;
-    this.url = gitUrlFor(address);
-    this.token = typeof token === "string" ? () => token : token;
-  }
-
-  /** Passed on each git command (and inherited by submodule clones), never written into a remote URL. */
-  private get auth(): string[] {
-    return ["-c", `http.extraHeader=Authorization: Bearer ${this.token()}`];
-  }
-
-  private submodules(): Promise<{ name: string; path: string }[]> {
-    return runGit(this.dir, ["config", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"]).then((r) =>
-      r.code !== 0
-        ? []
-        : r.out
-            .split(/\r?\n/)
-            .filter(Boolean)
-            .map((l) => {
-              const [key, path] = l.split(" ");
-              return { name: key!.replace(/^submodule\./, "").replace(/\.path$/, ""), path: path! };
-            }),
-    );
-  }
-
-  /** Puts local changes aside (product decision 4): in the codebase and in each submodule. */
-  private async stash(label: string): Promise<string | undefined> {
-    const stashed: string[] = [];
-    for (const repo of [".", ...(await this.submodules()).map((s) => s.path)]) {
-      const cwd = resolve(this.dir, repo);
-      if (!existsSync(join(cwd, ".git"))) continue;
-      const status = await runGit(cwd, ["status", "--porcelain", "--ignore-submodules=all"]);
-      if (status.code !== 0 || !status.out.trim()) continue;
-      await must(cwd, ["-c", "user.name=Huddle client", "-c", "user.email=client@huddle.local", "stash", "push", "--include-untracked", "-m", label]);
-      stashed.push(repo === "." ? "the codebase" : repo);
-    }
-    return stashed.length ? `${stashed.join(" and ")} (git stash list: "${label}")` : undefined;
-  }
-
-  async prepare(commit: string, label: string): Promise<{ stashed?: string }> {
-    let fresh = false;
-    const unusable = await unusableDir(this.dir, this.address);
-    if (unusable) throw new Error(unusable);
-    if (!existsSync(join(this.dir, ".git"))) {
-      fresh = true;
-      mkdirSync(dirname(this.dir), { recursive: true });
-      rmSync(this.dir, { recursive: true, force: true }); // only ever missing or empty here (unusableDir)
-      await must(resolve(this.dir, ".."), [...this.auth, "clone", "--no-checkout", this.url, this.dir]);
-    }
-    // A fresh clone has nothing of the developer's to put aside (its empty work tree only looks changed).
-    const stashed = fresh ? undefined : await this.stash(label);
-    const fetched = await runGit(this.dir, [...this.auth, "fetch", "--quiet", "origin", commit]);
-    if (fetched.code !== 0) await must(this.dir, [...this.auth, "fetch", "--quiet", "origin"]);
-    await must(this.dir, ["checkout", "--quiet", "--detach", commit]);
-    // Submodules come from the host too, never from their own remotes (decision 20).
-    for (const s of await this.submodules()) {
-      await must(this.dir, ["config", `submodule.${s.name}.url`, `${this.url}/${s.path}`]);
-    }
-    if ((await this.submodules()).length) {
-      await must(this.dir, [...this.auth, "-c", "protocol.allow=always", "submodule", "update", "--init", "--checkout", "--force"]);
-    }
-    return stashed ? { stashed } : {};
-  }
+/** Runs commands and collects files in a folder: what both kinds of workspace share. */
+abstract class FolderWorkspace implements Workspace {
+  constructor(readonly dir: string) {}
+  abstract prepare(commit: string, label: string): Promise<{ stashed?: string }>;
+  abstract diff(): Promise<{ base: string; diff: string; binary: string[] }>;
 
   run(command: { run: string; cwd?: string }, onOutput: (chunk: string) => void): RunHandle {
     const cwd = resolve(this.dir, command.cwd ?? ".");
@@ -198,9 +156,149 @@ export class GitWorkspace implements Workspace {
     }
     return { files, skipped };
   }
+}
+
+/**
+ * The host's own computer (client 0004 decision 18, host 0004 decision 10): the codebase itself,
+ * as it is. Nothing is fetched, stashed or checked out, and there's nothing to recommend: edits
+ * here are already in the codebase. The host runs these commands in line with its builds.
+ */
+export class LocalWorkspace extends FolderWorkspace {
+  readonly local = true;
+  async prepare(): Promise<{ stashed?: string }> {
+    return {};
+  }
+  async diff(): Promise<{ base: string; diff: string; binary: string[] }> {
+    throw new Error("you're on the host's computer: your edits are already in the codebase, so there's nothing to send");
+  }
+}
+
+export class GitWorkspace extends FolderWorkspace {
+  private readonly url: string;
+  private readonly token: () => string;
+  private readonly address: string;
+  private cloning: Promise<void> | null = null;
+
+  constructor(address: string, token: string | (() => string), dir = cloneDirFor(address)) {
+    super(dir);
+    this.address = address;
+    this.url = gitUrlFor(address);
+    this.token = typeof token === "string" ? () => token : token;
+  }
+
+  /** Passed on each git command (and inherited by submodule clones), never written into a remote URL. */
+  private get auth(): string[] {
+    return ["-c", `http.extraHeader=Authorization: Bearer ${this.token()}`];
+  }
+
+  private submodules(): Promise<{ name: string; path: string }[]> {
+    return runGit(this.dir, ["config", "-f", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$"]).then((r) =>
+      r.code !== 0
+        ? []
+        : r.out
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map((l) => {
+              const [key, path] = l.split(" ");
+              return { name: key!.replace(/^submodule\./, "").replace(/\.path$/, ""), path: path! };
+            }),
+    );
+  }
+
+  /** Puts local changes aside (product decision 4): in the codebase and in each submodule. */
+  private async stash(label: string): Promise<string | undefined> {
+    const stashed: string[] = [];
+    for (const repo of [".", ...(await this.submodules()).map((s) => s.path)]) {
+      const cwd = resolve(this.dir, repo);
+      if (!existsSync(join(cwd, ".git"))) continue;
+      const status = await runGit(cwd, ["status", "--porcelain", "--ignore-submodules=all"]);
+      if (status.code !== 0 || !status.out.trim()) continue;
+      await must(cwd, ["-c", "user.name=Huddle client", "-c", "user.email=client@huddle.local", "stash", "push", "--include-untracked", "-m", label]);
+      stashed.push(repo === "." ? "the codebase" : repo);
+    }
+    return stashed.length ? `${stashed.join(" and ")} (git stash list: "${label}")` : undefined;
+  }
+
+  /**
+   * Makes the copy now if it isn't there yet (client 0004 decision 16), and puts the guards on
+   * (decision 17). Called right after the folder is picked and at each start; commands wait for it.
+   */
+  clone(onProgress?: (p: CloneProgress) => void): Promise<void> {
+    if (!this.cloning) {
+      this.cloning = this.makeCopy(onProgress).finally(() => {
+        this.cloning = null;
+      });
+    }
+    return this.cloning;
+  }
+
+  private async makeCopy(onProgress?: (p: CloneProgress) => void): Promise<void> {
+    const unusable = await unusableDir(this.dir, this.address);
+    if (unusable) throw new Error(unusable);
+    if (!existsSync(join(this.dir, ".git"))) {
+      mkdirSync(dirname(this.dir), { recursive: true });
+      rmSync(this.dir, { recursive: true, force: true }); // only ever missing or empty here (unusableDir)
+      let last = "";
+      const r = await runGit(resolve(this.dir, ".."), [...this.auth, "clone", "--progress", this.url, this.dir], undefined, (chunk) => {
+        for (const line of chunk.split(/[\r\n]+/)) {
+          const m = /(Receiving objects|Resolving deltas|Updating files|Checking out files):\s+(\d+)%/.exec(line);
+          if (!m) continue;
+          const key = `${m[1]} ${m[2]}`;
+          if (key === last) continue;
+          last = key;
+          onProgress?.({ stage: m[1]!, percent: Number(m[2]) });
+        }
+      });
+      if (r.code !== 0) {
+        rmSync(this.dir, { recursive: true, force: true }); // a half clone would look like a copy next time
+        throw new Error(`couldn't get the code: ${r.out.trim().split("\n").slice(-2).join(" ")}`);
+      }
+      if ((await this.submodules()).length) onProgress?.({ stage: "Getting the submodules" });
+      await this.syncSubmodules();
+    }
+    await this.guard();
+  }
+
+  /** Submodules come from the host too, never from their own remotes (decision 20). */
+  private async syncSubmodules(): Promise<void> {
+    const subs = await this.submodules();
+    for (const s of subs) await must(this.dir, ["config", `submodule.${s.name}.url`, `${this.url}/${s.path}`]);
+    if (subs.length) await must(this.dir, [...this.auth, "-c", "protocol.allow=always", "submodule", "update", "--init", "--checkout", "--force"]);
+  }
+
+  /**
+   * Refuses commits and pushes in the copy and in each submodule (client 0004 decision 17): hooks
+   * in a folder of the app's own (core.hooksPath), and no push address for origin. Someone could
+   * still get round them on purpose (--no-verify, a remote of their own); they guard against
+   * mistakes, and recommendations are made from uncommitted changes anyway.
+   */
+  async guard(): Promise<void> {
+    const script = `#!/bin/sh\necho "${GUARD_MESSAGE}" >&2\nexit 1\n`;
+    for (const repo of [".", ...(await this.submodules()).map((s) => s.path)]) {
+      const cwd = resolve(this.dir, repo);
+      if (!existsSync(join(cwd, ".git"))) continue;
+      const gitDir = resolve(cwd, (await must(cwd, ["rev-parse", "--git-dir"])).trim());
+      const hooks = join(gitDir, "huddle-hooks");
+      mkdirSync(hooks, { recursive: true });
+      for (const h of GUARD_HOOKS) writeFileSync(join(hooks, h), script, { mode: 0o755 });
+      await must(cwd, ["config", "core.hooksPath", hooks.replace(/\\/g, "/")]);
+      await must(cwd, ["config", "remote.origin.pushurl", "huddle-copies-do-not-push"]);
+    }
+  }
+
+  async prepare(commit: string, label: string): Promise<{ stashed?: string }> {
+    await this.clone();
+    const stashed = await this.stash(label);
+    const fetched = await runGit(this.dir, [...this.auth, "fetch", "--quiet", "origin", commit]);
+    if (fetched.code !== 0) await must(this.dir, [...this.auth, "fetch", "--quiet", "origin"]);
+    await must(this.dir, ["checkout", "--quiet", "--detach", commit]);
+    await this.syncSubmodules();
+    await this.guard(); // a submodule new in this commit gets its guards too
+    return stashed ? { stashed } : {};
+  }
 
   async diff(): Promise<{ base: string; diff: string; binary: string[] }> {
-    if (!existsSync(join(this.dir, ".git"))) throw new Error("there's no local copy yet: it's made with the first command from the host");
+    if (!existsSync(join(this.dir, ".git"))) throw new Error("there's no copy of the code yet");
     const base = (await must(this.dir, ["rev-parse", "HEAD"])).trim();
     let diff = "";
     const binary: string[] = [];

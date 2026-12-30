@@ -3,18 +3,22 @@
 // (join with an invite, the folder, the checks) and settings, and tells the window about every
 // change as a snapshot. No Electron here, so it can be tested on its own; index.ts adds the
 // window, the tray, dialogs and updates.
+//
+// The copy (client 0004 decisions 16-18): after joining, the host's welcome says whether this is
+// its own computer. If so the codebase itself is used; otherwise the developer picks a place and
+// the code is cloned into <place>\<codebase> at once.
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { checkVersion, PROTOCOL_VERSION } from "@huddle/protocol";
 import { configDir, forgetHost, loadConfig, normalizeAddress, rememberHost, setHostDir } from "../core/config.js";
 import { Connection, type Auth } from "../core/connection.js";
 import { parseInvite } from "../core/invite.js";
 import { checkRequires, type ToolCheck } from "../core/requires.js";
 import { Session } from "../core/session.js";
-import { cloneDirFor, GitWorkspace, unusableDir } from "../core/workspace.js";
-import type { JoinRequest, Settings, Snapshot, UpdateProgress } from "../shared/api.js";
+import { cloneDirFor, copyDirIn, GitWorkspace, LocalWorkspace, unusableDir } from "../core/workspace.js";
+import type { CopyState, JoinRequest, Settings, Snapshot, UpdateProgress } from "../shared/api.js";
 
 export interface ServiceEvents {
   changed: [];
@@ -34,11 +38,10 @@ function loadSettings(): Settings {
   }
 }
 
-/** Documents\Huddle\<codebase> (client 0004 "Design": the default folder). */
-export function defaultFolder(codebase: string | null): string {
+/** Documents\Huddle: where copies go by default, each in a folder named after its codebase (client 0004 decision 16). */
+export function defaultPlace(): string {
   const docs = join(homedir(), "Documents");
-  const safe = (codebase ?? "Project").replace(/[<>:"/\\|?*]+/g, "_") || "Project";
-  return join(existsSync(docs) ? docs : homedir(), "Huddle", safe);
+  return join(existsSync(docs) ? docs : homedir(), "Huddle");
 }
 
 export class ClientService extends EventEmitter<ServiceEvents> {
@@ -47,6 +50,12 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   private address: string | null = null;
   private token = "";
   private folder: string | null = null;
+  /** The copy's folder from the config (null: to be asked after the welcome). */
+  private knownDir: string | null = null;
+  private needFolder = false;
+  private copy: CopyState = { state: "none" };
+  private workspace: GitWorkspace | LocalWorkspace | null = null;
+  private codebase: string | null = null;
   private setupError: string | null = null;
   private checks: ToolCheck[] | null = null;
   private settings: Settings = loadSettings();
@@ -62,7 +71,9 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     const config = loadConfig();
     const address = config.defaultHost;
     const entry = address ? config.hosts[address] : undefined;
-    if (address && entry) this.open(address, { token: entry.token }, entry.dir ?? cloneDirFor(address));
+    // The terminal client's default clone folder is still used if it holds a copy.
+    const old = address ? cloneDirFor(address) : null;
+    if (address && entry) this.open(address, { token: entry.token }, entry.dir ?? (old && existsSync(join(old, ".git")) ? old : null));
     else this.changed();
   }
 
@@ -72,10 +83,11 @@ export class ClientService extends EventEmitter<ServiceEvents> {
 
   snapshot(): Snapshot {
     return {
-      phase: this.session ? "client" : "setup",
+      phase: !this.session ? "setup" : this.needFolder ? "folder" : "client",
       appVersion: this.appVersion,
       host: this.address,
       folder: this.folder,
+      copy: this.copy,
       session: this.session?.getState() ?? null,
       settings: this.settings,
       update: this.update,
@@ -98,12 +110,56 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     return parseInvite(text);
   }
 
-  async checkFolder(host: string, folder: string): Promise<string | null> {
+  async checkPlace(place: string): Promise<{ folder: string; error: string | null }> {
+    const folder = copyDirIn(place, this.codebase);
+    if (!this.address) return { folder, error: "Not joined to a host." };
     try {
-      return (await unusableDir(resolve(folder), normalizeAddress(host))) ?? null;
+      return { folder, error: (await unusableDir(folder, this.address)) ?? null };
     } catch (e) {
-      return (e as Error).message;
+      return { folder, error: (e as Error).message };
     }
+  }
+
+  /** After joining: the copy goes in <place>\<codebase>, and the code comes at once (decision 16). */
+  async chooseFolder(place: string): Promise<string | null> {
+    if (!this.address || !this.session) return "Not joined to a host.";
+    const { folder, error } = await this.checkPlace(place);
+    if (error) return error;
+    setHostDir(this.address, folder);
+    this.needFolder = false;
+    this.useCopy(folder);
+    return null;
+  }
+
+  retryCopy(): void {
+    if (this.workspace instanceof GitWorkspace) this.useCopy(this.workspace.dir);
+  }
+
+  /** Uses (and if needed makes) the copy in `folder`. */
+  private useCopy(folder: string): void {
+    if (!this.address || !this.session) return;
+    const ws = new GitWorkspace(this.address, () => this.token, folder);
+    this.workspace = ws;
+    this.folder = folder;
+    this.session.setWorkspace(ws);
+    this.copy = { state: "cloning", stage: "Getting the code" };
+    this.changed();
+    ws.clone((p) => {
+      if (this.workspace !== ws) return;
+      this.copy = { state: "cloning", stage: p.stage, ...(p.percent !== undefined ? { percent: p.percent } : {}) };
+      this.changed();
+    }).then(
+      () => {
+        if (this.workspace !== ws) return;
+        this.copy = { state: "ready" };
+        this.changed();
+      },
+      (e: Error) => {
+        if (this.workspace !== ws) return;
+        this.copy = { state: "error", error: e.message };
+        this.changed();
+      },
+    );
   }
 
   async join(req: JoinRequest): Promise<void> {
@@ -115,25 +171,17 @@ export class ClientService extends EventEmitter<ServiceEvents> {
       this.setupError = `"${req.host}" isn't a host address. Use its Tailscale name or IP, e.g. 100.82.74.117.`;
       return this.changed();
     }
-    const folder = resolve(req.folder);
-    const bad = await unusableDir(folder, address);
-    if (bad) {
-      this.setupError = bad;
-      return this.changed();
-    }
-    this.open(address, { code: req.code.trim().toUpperCase() }, folder, folder);
+    this.open(address, { code: req.code.trim().toUpperCase() }, null);
   }
 
-  /** Signs in and wires the Session; `pickedFolder` is stored with the token on welcome. */
-  private open(address: string, auth: Auth, folder: string, pickedFolder?: string): void {
+  /** Signs in and wires the Session; the copy is set up on the welcome (`dir`: its folder, if known). */
+  private open(address: string, auth: Auth, dir: string | null): void {
     this.close();
     this.address = address;
-    this.folder = folder;
+    this.knownDir = dir;
     this.token = "token" in auth ? auth.token : "";
     const conn = new Connection({ address, auth });
-    const workspace = new GitWorkspace(address, () => this.token, folder);
     const session = new Session(conn, Session.draftFileFor(address), {
-      workspace,
       host: address,
       appVersion: this.appVersion,
       checkRequires: (r) => checkRequires(r),
@@ -145,11 +193,25 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     conn.on("welcome", (w) => {
       if (w.token) {
         this.token = w.token;
-        rememberHost(address, { token: w.token, name: w.developer.name, role: w.developer.role, joinedAt: new Date().toISOString(), ...(pickedFolder ? { dir: pickedFolder } : {}) });
-        session.notice(`Joined as ${w.developer.name} (${w.developer.role}). Your copy of ${w.codebase ?? "the codebase"} goes in ${folder}.`);
+        rememberHost(address, { token: w.token, name: w.developer.name, role: w.developer.role, joinedAt: new Date().toISOString() });
+        session.notice(`Joined as ${w.developer.name} (${w.developer.role}).`);
       }
       this.setupError = null;
+      this.codebase = w.codebase ?? null;
       session.welcomed(w);
+      // The copy, once per connection (decisions 16, 18): the codebase itself on the host's computer.
+      if (w.local) {
+        if (!(this.workspace instanceof LocalWorkspace) || this.workspace.dir !== w.local.codebase) {
+          this.workspace = new LocalWorkspace(w.local.codebase);
+          this.folder = w.local.codebase;
+          this.needFolder = false;
+          this.copy = { state: "local" };
+          session.setWorkspace(this.workspace);
+        }
+      } else if (!this.workspace) {
+        if (this.knownDir) this.useCopy(this.knownDir);
+        else this.needFolder = true;
+      }
       if (w.app && w.app.version !== this.appVersion) this.emit("updateSource", { host: address, token: this.token });
       void this.runChecks();
     });
@@ -187,6 +249,11 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     this.session = null;
     this.address = null;
     this.folder = null;
+    this.knownDir = null;
+    this.needFolder = false;
+    this.workspace = null;
+    this.copy = { state: "none" };
+    this.codebase = null;
     this.checks = null;
   }
 
@@ -211,17 +278,10 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     return this.settings;
   }
 
-  /** Moves the copy to another folder: from the next command on (host 0004 decision 9). */
-  async moveFolder(folder: string): Promise<string | null> {
-    if (!this.address) return "Not joined to a host.";
-    const target = resolve(folder);
-    const bad = await unusableDir(target, this.address);
-    if (bad) return bad;
-    setHostDir(this.address, target);
-    // Reconnect with the new folder so commands use it.
-    const entry = loadConfig().hosts[this.address];
-    if (entry) this.open(this.address, { token: entry.token }, target);
-    return null;
+  /** Moves the copy to <place>\<codebase> (host 0004 decision 9): the code is fetched there at once. */
+  async moveFolder(place: string): Promise<string | null> {
+    if (this.copy.state === "local") return "This is the host's computer: Huddle uses the codebase itself.";
+    return this.chooseFolder(place);
   }
 
   leaveHost(): void {

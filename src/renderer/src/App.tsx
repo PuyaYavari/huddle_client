@@ -10,7 +10,7 @@ import { Messages } from "./screens/Messages";
 import { Owner } from "./screens/Owner";
 import { Questions } from "./screens/Questions";
 import { SettingsPage } from "./screens/Settings";
-import { Setup } from "./screens/Setup";
+import { FolderStep, Setup } from "./screens/Setup";
 
 export type Section = "questions" | "commands" | "changes" | "messages" | "owner" | "settings";
 
@@ -18,6 +18,7 @@ export function App() {
   const snap = useSnapshot();
   if (!snap) return <div className="empty">Starting…</div>;
   if (snap.phase === "setup") return <Setup snap={snap} />;
+  if (snap.phase === "folder") return <FolderStep snap={snap} />;
   return <Shell snap={snap} />;
 }
 
@@ -63,7 +64,7 @@ function Shell({ snap }: { snap: Snapshot }) {
       <main className="content">
         {section === "questions" && <Questions s={s} />}
         {section === "commands" && <Commands s={s} />}
-        {section === "changes" && <Changes s={s} folder={snap.folder} />}
+        {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
         {section === "messages" && <Messages s={s} />}
         {section === "owner" && isOwner && <Owner s={s} host={snap.host} />}
         {section === "settings" && <SettingsPage snap={snap} />}
@@ -91,6 +92,24 @@ function Banners({ snap, go }: { snap: Snapshot; go: (s: Section) => void }) {
         <div className="grow">
           <b>The host is offline.</b> Retrying{s.retryInMs ? ` in ${Math.round(s.retryInMs / 1000)} s` : ""}; work waits until it's back.
         </div>
+      </div>,
+    );
+  if (snap.copy.state === "cloning")
+    out.push(
+      <div className="banner info" key="copy">
+        <div className="grow">
+          <b>Getting the code</b> into <code>{snap.folder}</code>: {snap.copy.stage}
+          {snap.copy.percent !== undefined ? ` ${snap.copy.percent}%` : "…"}
+        </div>
+      </div>,
+    );
+  if (snap.copy.state === "error")
+    out.push(
+      <div className="banner" key="copy">
+        <div className="grow">
+          <b>Couldn't get the code.</b> {snap.copy.error}
+        </div>
+        <button onClick={() => void api().retryCopy()}>Try again</button>
       </div>,
     );
   for (const a of s.approvals)
