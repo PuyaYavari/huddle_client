@@ -38,3 +38,4 @@ None (the app keeps no data of its own for this).
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|
+| [09aa23d](https://github.com/PuyaYavari/huddle_client/commit/09aa23d930cd6fdb593c604745a9a294c2ae0c2d) | 2026-12-30 | 0.3.0 | Progress, Planning, open questions by feature |
