@@ -42,5 +42,6 @@ None (the app keeps no data of its own for this).
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|
+| [3c4f7b1](https://github.com/PuyaYavari/huddle_client/commit/3c4f7b1f8bfc1dbcb0b082995bdb4d823d536730) | 2026-12-30 | 0.3.2 | Planning: separate scroll areas, message box always visible, two cards, drag indicators |
 | [ae6b175](https://github.com/PuyaYavari/huddle_client/commit/ae6b1750b28124c9f9d5cd11ef8d9684af715ec4) | 2026-12-30 | 0.3.1 | Planning: one item at a time on the right, short list grouped by feature group |
 | [09aa23d](https://github.com/PuyaYavari/huddle_client/commit/09aa23d930cd6fdb593c604745a9a294c2ae0c2d) | 2026-12-30 | 0.3.0 | Progress, Planning, open questions by feature |
