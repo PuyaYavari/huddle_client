@@ -244,7 +244,7 @@ test("the owner: invites and developers", async () => {
     const toLead: string[] = [];
     planning.on("lead", (text) => toLead.push(text));
     await page.getByRole("button", { name: "Planning", exact: true }).click();
-    await expect(page.getByRole("tab", { name: "Feature order" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Feature order" })).toBeVisible();
     await page.getByPlaceholder("Write to the lead…").fill("Should Languages come before Villager AI?");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.getByText("Waiting for the lead…")).toBeVisible();
@@ -258,6 +258,13 @@ test("the owner: invites and developers", async () => {
     await expect(page.getByText("The lead is making the change in the docs…")).toBeVisible();
     await expect.poll(() => toLead.some((t) => t.includes("APPLIED proposal"))).toBe(true);
     // Reorder with the arrows; the lead is asked to write it down (decision 7).
+    // One feature at a time on the right (decision 8): its details, then its topic.
+    const order = page.getByRole("list", { name: "Plan order" });
+    await expect(order.locator(".group-label")).toHaveText("Villager AI");
+    await order.getByRole("button", { name: /Languages/ }).click();
+    await expect(page.getByRole("heading", { name: "Languages" })).toBeVisible();
+    await expect(page.getByText("Translations.")).toBeVisible();
+    await shot(page, "puya-04b-planning-feature");
     await page.getByRole("button", { name: "Move Languages up" }).click();
     await expect.poll(() => planning.overview().order).toEqual(["plan/languages", "product/0003"]);
     await expect.poll(() => toLead.some((t) => t.includes("dragged the plan into a new order"))).toBe(true);

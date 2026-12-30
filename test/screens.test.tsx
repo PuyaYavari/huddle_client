@@ -357,8 +357,10 @@ function planningHost(role: "owner" | "developer") {
         return { type: "overview", id: "o", replyTo: "x", features: FEATURES, order, building: false };
       case "planning.topics":
         return { type: "topics", id: "t", replyTo: "x", topics: [topic] };
-      case "planning.topic":
       case "planning.open":
+        if (m.feature) return { type: "topic", id: "t", replyTo: "x", topic: { ...topic, id: 2, subject: m.feature, feature: m.feature, openProposals: 0 }, messages: [], proposals: [], leadWorking: false };
+        return { type: "topic", id: "t", replyTo: "x", topic: { ...topic, id: 3, subject: m.subject! }, messages: [], proposals: [], leadWorking: false };
+      case "planning.topic":
         return { type: "topic", id: "t", replyTo: "x", topic, messages: [{ id: 1, topicId: 1, from: "lead", text: "Here's the order:\n- **Villager AI**\n- Languages", at: now }], proposals: [proposal], leadWorking: false };
       case "plan.reorder":
         order = m.keys;
@@ -426,7 +428,7 @@ describe("progress (client 0005 decisions 2, 6)", () => {
   });
 });
 
-describe("planning (client 0005 decisions 1, 3-5, 7)", () => {
+describe("planning (client 0005 decisions 1, 3-5, 7, 8)", () => {
   it("shows the order and the open topic; the owner reorders, writes, applies and rejects proposals", async () => {
     const { s, t } = planningHost("owner");
     await act(async () => {
@@ -442,10 +444,34 @@ describe("planning (client 0005 decisions 1, 3-5, 7)", () => {
     // The lead's reply as markdown; the proposal card.
     expect(screen.getByText("Villager AI", { selector: "b" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Proposal: Languages before Quests" })).toBeTruthy();
+    // The group's label sits above its features (decision 8).
+    expect(order.querySelector(".group-label")!.textContent).toBe("Villager AI");
+    expect(within(order).getByRole("button", { name: /Villager AI/ }).closest("li")!.className).toContain("in-group");
+    expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull(); // the arrows belong to the open feature
+    // One feature open at a time: its details on top, then its conversation.
+    fireEvent.click(within(order).getByRole("button", { name: /Languages/ }));
+    await act(() => tick(20));
+    expect(t.last("planning.open")).toMatchObject({ feature: "plan/languages" });
+    expect(screen.getByRole("heading", { name: "Languages" })).toBeTruthy();
+    expect(screen.getByText(/not started \(plan\)/)).toBeTruthy();
+    expect(screen.getByPlaceholderText("Write to the lead…")).toBeTruthy();
+    expect(within(order).getByRole("button", { name: /Languages/ }).getAttribute("aria-current")).toBe("true");
+    fireEvent.click(within(order).getByRole("button", { name: /Villager AI/ }));
+    await act(() => tick(20));
+    expect(screen.getByRole("heading", { name: "Villager AI" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Languages" })).toBeNull();
+    expect(screen.getByText("think").tagName).toBe("B");
+    expect(within(order).getByRole("button", { name: /Languages/ }).getAttribute("aria-current")).toBeNull();
+    fireEvent.click(within(order).getByRole("button", { name: /Languages/ }));
+    await act(() => tick(20));
     fireEvent.click(screen.getByRole("button", { name: "Move Languages up" }));
     await act(() => tick(10));
     expect(t.last("plan.reorder")).toMatchObject({ keys: ["plan/languages", "product/0003"] });
     expect(within(order).getAllByRole("listitem")[0]!.textContent).toContain("Languages");
+    // Back to the general topic.
+    fireEvent.click(within(screen.getByRole("list", { name: "Topics" })).getByRole("button", { name: "Feature order" }));
+    await act(() => tick(20));
+    expect(screen.getByRole("heading", { name: "Proposal: Languages before Quests" })).toBeTruthy();
     fireEvent.change(screen.getByPlaceholderText("Write to the lead…"), { target: { value: "Why Languages first?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await act(() => tick(10));
@@ -458,7 +484,7 @@ describe("planning (client 0005 decisions 1, 3-5, 7)", () => {
     await act(() => tick(10));
     expect(t.last("proposal.reject")).toMatchObject({ proposalId: 5, reason: "Quests first" });
     // The history with its diff.
-    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
     await act(() => tick(20));
     expect(screen.getByText("Plan: languages added")).toBeTruthy();
     expect(screen.getByText("+1. Languages").className).toContain("add");
@@ -498,6 +524,13 @@ describe("planning (client 0005 decisions 1, 3-5, 7)", () => {
     await show(fakeApi(s).api);
     fireEvent.click(screen.getByRole("button", { name: "Planning" }));
     expect(within(screen.getByRole("list", { name: "Plan order" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull();
+    expect(screen.queryByPlaceholderText("Write to the lead…")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Topics" })).toBeNull();
+    // A developer opens a feature to read its details.
+    fireEvent.click(within(screen.getByRole("list", { name: "Plan order" })).getByRole("button", { name: /Villager AI/ }));
+    expect(screen.getByRole("heading", { name: "Villager AI" })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Villager AI progress" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull();
     expect(screen.queryByPlaceholderText("Write to the lead…")).toBeNull();
   });

@@ -163,6 +163,16 @@ th { font-weight: 600; color: var(--muted); font-size: 12px; }
 .order { padding-left: 0; list-style: none; margin: 0; }
 .order li { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); border-radius: 6px; }
 .order li.dragging { opacity: 0.5; }
+.order li { padding: 0; border-bottom: none; }
+.order li.selected { background: var(--accent-soft); }
+.order button.item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; border: none; background: none; padding: 6px 8px; border-radius: 6px; min-width: 0; }
+.order button.item .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order li.group-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); padding: 10px 8px 2px; }
+.order li.in-group { border-left: 3px solid var(--accent); margin-left: 4px; border-radius: 0 6px 6px 0; }
+.order.topics { margin-bottom: 12px; }
+.plan-feature h2 { margin: 0 0 2px; }
+.plan-feature .description { max-height: 9em; overflow: auto; }
+.bar.wide { flex: 1; width: auto; }
 .grip { cursor: grab; color: var(--muted); }
 button.icon { padding: 0 6px; min-width: 0; }
 .nowrap { flex-wrap: nowrap; }

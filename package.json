@@ -1,6 +1,6 @@
 {
   "name": "@huddle/client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Huddle desktop app: connects a developer to a Huddle host",
   "type": "module",
   "engines": {

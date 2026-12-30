@@ -1,8 +1,8 @@
-// Planning (client 0005 decisions 1, 3-5, 7; product 0003 decisions 5-9): the plan order on
-// the left (the owner drags to reorder; developers see it read-only), the open topic on the
-// right with the lead's replies as markdown and proposal cards to apply or reject, a History
-// tab with the plan's changes as diffs, and new topics.
-import { useEffect, useRef, useState } from "react";
+// Planning (client 0005 decisions 1, 3-5, 7, 8; product 0003 decisions 5-9): on the left a short
+// list (the general topics, History, and the plan order by name, features of one group under
+// its label; the owner drags to reorder); on the right the one selected thing: a feature's
+// details above its conversation, a general topic, History or a new topic.
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { FeatureView, HostMessage } from "@huddle/protocol";
 import type { SessionState, TopicFull } from "../../../core/session";
 import { api } from "../api";
@@ -11,61 +11,107 @@ import { Markdown } from "./Markdown";
 
 type Proposal = TopicFull["proposals"][number];
 
-function OrderList({ s, isOwner }: { s: SessionState; isOwner: boolean }) {
+type Selected = { kind: "feature"; key: string } | { kind: "topic"; id: number } | { kind: "history" } | { kind: "new" } | null;
+
+function planItems(s: SessionState): FeatureView[] {
   const o = s.overview;
-  const [drag, setDrag] = useState<number | null>(null);
-  if (!o) return <p className="muted">No plan yet.</p>;
+  if (!o) return [];
   const byKey = new Map(o.features.map((f) => [f.key, f]));
-  const items = o.order.map((k) => byKey.get(k)).filter((f): f is FeatureView => !!f);
-  const move = (from: number, to: number) => {
-    if (to < 0 || to >= items.length || from === to) return;
-    const keys = items.map((f) => f.key);
-    const [k] = keys.splice(from, 1);
-    keys.splice(to, 0, k!);
-    void api().reorderPlan(keys);
-  };
-  if (!items.length) return <p className="muted">No plan order yet.</p>;
+  return o.order.map((k) => byKey.get(k)).filter((f): f is FeatureView => !!f);
+}
+
+function move(items: FeatureView[], from: number, to: number) {
+  if (to < 0 || to >= items.length || from === to) return;
+  const keys = items.map((f) => f.key);
+  const [k] = keys.splice(from, 1);
+  keys.splice(to, 0, k!);
+  void api().reorderPlan(keys);
+}
+
+/** The plan, by name only: features of one group sit together under the group's label. */
+function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionState; isOwner: boolean; selected: string | null; onSelect: (key: string) => void; unreadOf: (key: string) => number }) {
+  const [drag, setDrag] = useState<number | null>(null);
+  const items = planItems(s);
+  if (!s.overview) return <p className="muted small">No plan yet.</p>;
+  if (!items.length) return <p className="muted small">No plan order yet.</p>;
   return (
     <ol className={`order ${s.highlight.includes("order") ? "highlight" : ""}`} aria-label="Plan order">
-      {items.map((f, i) => (
-        <li
-          key={f.key}
-          draggable={isOwner}
-          onDragStart={() => setDrag(i)}
-          onDragOver={(e) => isOwner && e.preventDefault()}
-          onDrop={() => {
-            if (drag !== null) move(drag, i);
-            setDrag(null);
-          }}
-          className={`${drag === i ? "dragging" : ""} ${s.highlight.includes(f.key) ? "highlight" : ""}`}
-        >
-          {isOwner && <span className="grip" aria-hidden>⋮⋮</span>}
-          <span className="grow">
-            {isOwner ? (
-              <button className="link" onClick={() => void api().startTopic({ feature: f.key })}>
-                {f.name}
-              </button>
-            ) : (
-              f.name
+      {items.map((f, i) => {
+        const startsGroup = !!f.group && items[i - 1]?.group !== f.group;
+        const unread = unreadOf(f.key);
+        return (
+          <Fragment key={f.key}>
+            {startsGroup && (
+              <li className="group-label" aria-hidden>
+                {f.group}
+              </li>
             )}
-            <div className="muted small">
-              {f.key}
-              {f.level === "plan" ? " · plan" : ` · ${f.status}`}
-            </div>
-          </span>
-          {isOwner && (
-            <span className="row nowrap">
-              <button className="icon" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => move(i, i - 1)}>
-                ↑
+            <li
+              draggable={isOwner}
+              onDragStart={() => setDrag(i)}
+              onDragOver={(e) => isOwner && e.preventDefault()}
+              onDrop={() => {
+                if (drag !== null) move(items, drag, i);
+                setDrag(null);
+              }}
+              className={[f.group ? "in-group" : "", drag === i ? "dragging" : "", s.highlight.includes(f.key) ? "highlight" : "", selected === f.key ? "selected" : ""].join(" ")}
+            >
+              <button className="item" aria-current={selected === f.key ? "true" : undefined} title={f.group ? `${f.name} (${f.group})` : f.name} onClick={() => onSelect(f.key)}>
+                <span className="grow">{f.name}</span>
+                {f.level === "plan" && <span className="muted small">plan</span>}
+                {unread ? <span className="badge">{unread}</span> : null}
               </button>
-              <button className="icon" aria-label={`Move ${f.name} down`} disabled={i === items.length - 1} onClick={() => move(i, i + 1)}>
-                ↓
-              </button>
-            </span>
-          )}
-        </li>
-      ))}
+            </li>
+          </Fragment>
+        );
+      })}
     </ol>
+  );
+}
+
+/** The selected feature's details, above its conversation. */
+function FeatureHeader({ s, f, isOwner }: { s: SessionState; f: FeatureView; isOwner: boolean }) {
+  const items = planItems(s);
+  const i = items.findIndex((x) => x.key === f.key);
+  const done = f.milestones.filter((m) => m.done).length;
+  const total = f.milestones.length;
+  return (
+    <div className={`card plan-feature stack ${s.highlight.includes(f.key) ? "highlight" : ""}`}>
+      <div className="spread">
+        <div>
+          <h2>{f.name}</h2>
+          <div className="muted small">
+            {f.group && <span className="pill">{f.group}</span>} {f.key} · {f.level === "plan" ? "not started (plan)" : f.status}
+            {f.questions.total ? ` · questions ${f.questions.unanswered}/${f.questions.total} unanswered` : ""}
+          </div>
+        </div>
+        {isOwner && i >= 0 && (
+          <span className="row nowrap">
+            <button className="icon" aria-label={`Move ${f.name} up`} disabled={i === 0} onClick={() => move(items, i, i - 1)}>
+              ↑
+            </button>
+            <button className="icon" aria-label={`Move ${f.name} down`} disabled={i === items.length - 1} onClick={() => move(items, i, i + 1)}>
+              ↓
+            </button>
+          </span>
+        )}
+      </div>
+      {total > 0 && (
+        <div className="row nowrap">
+          <div className="bar wide" role="progressbar" aria-label={`${f.name} progress`} aria-valuenow={done} aria-valuemax={total}>
+            <span style={{ width: `${(done / total) * 100}%` }} />
+          </div>
+          <span className="muted small">
+            {done}/{total}
+          </span>
+        </div>
+      )}
+      {f.description && (
+        <div className="description">
+          <Markdown text={f.description} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -220,7 +266,7 @@ function HistoryView() {
 export function Planning({ s }: { s: SessionState }) {
   const isOwner = s.me?.role === "owner";
   const p = s.planning;
-  const [view, setView] = useState<"topic" | "history" | "new">("topic");
+  const [pick, setPick] = useState<Selected>(null);
   const [subject, setSubject] = useState("");
 
   useEffect(() => {
@@ -234,49 +280,65 @@ export function Planning({ s }: { s: SessionState }) {
     if (isOwner && !p.open && first) void api().openTopic(first.id);
   }, [isOwner, p.open, first?.id]);
 
-  if (!isOwner)
-    return (
-      <div className="stack">
-        <h1>Planning</h1>
-        <p className="muted">The plan's order. The owner discusses it with the lead; changes show here as they happen.</p>
-        <div className="card">
-          <OrderList s={s} isOwner={false} />
-        </div>
-      </div>
-    );
+  // One thing is open at a time. For the owner an open topic decides it (also when Progress opened a feature's topic).
+  const sel: Selected =
+    pick?.kind === "history" || pick?.kind === "new" || !isOwner
+      ? pick
+      : p.open
+        ? p.open.topic.feature
+          ? { kind: "feature", key: p.open.topic.feature }
+          : { kind: "topic", id: p.open.topic.id }
+        : pick;
+  const selectFeature = (key: string) => {
+    setPick({ kind: "feature", key });
+    if (isOwner) void api().startTopic({ feature: key });
+  };
+  const selectTopic = (id: number) => {
+    setPick({ kind: "topic", id });
+    void api().openTopic(id);
+  };
+  const unreadOf = (key: string) => {
+    const t = p.topics.find((x) => x.feature === key);
+    return t ? (p.unread[t.id] ?? 0) : 0;
+  };
+  const feature = sel?.kind === "feature" ? s.overview?.features.find((f) => f.key === sel.key) : undefined;
+  const general = p.topics.filter((t) => !t.feature);
 
   return (
     <div className="planning">
       <div className="card order-pane">
+        {isOwner && (
+          <>
+            <h2>Topics</h2>
+            <ul className="order topics" aria-label="Topics">
+              {general.map((t) => (
+                <li key={t.id} className={sel?.kind === "topic" && sel.id === t.id ? "selected" : ""}>
+                  <button className="item" aria-current={sel?.kind === "topic" && sel.id === t.id ? "true" : undefined} onClick={() => selectTopic(t.id)}>
+                    <span className="grow">{t.subject}</span>
+                    {t.startedBy === "lead" && <span className="muted small">lead</span>}
+                    {p.unread[t.id] ? <span className="badge">{p.unread[t.id]}</span> : null}
+                  </button>
+                </li>
+              ))}
+              <li className={sel?.kind === "history" ? "selected" : ""}>
+                <button className="item" onClick={() => setPick({ kind: "history" })}>
+                  <span className="grow">History</span>
+                </button>
+              </li>
+              <li className={sel?.kind === "new" ? "selected" : ""}>
+                <button className="item" onClick={() => setPick({ kind: "new" })}>
+                  <span className="grow">+ New topic</span>
+                </button>
+              </li>
+            </ul>
+          </>
+        )}
         <h2>Plan order</h2>
-        <p className="muted small">Drag (or use ↑↓) to reorder; the lead writes it into the docs. Click a feature to discuss it.</p>
-        <OrderList s={s} isOwner />
+        <p className="muted small">{isOwner ? "Drag to reorder; click a feature to discuss it." : "Click a feature to see it. The owner discusses the plan with the lead."}</p>
+        <OrderList s={s} isOwner={isOwner} selected={feature?.key ?? null} onSelect={selectFeature} unreadOf={unreadOf} />
       </div>
       <div className="topic-pane">
-        <div className="tabs wrap" role="tablist">
-          {p.topics.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={view === "topic" && p.open?.topic.id === t.id}
-              className={`tab ${view === "topic" && p.open?.topic.id === t.id ? "active" : ""}`}
-              onClick={() => {
-                setView("topic");
-                void api().openTopic(t.id);
-              }}
-            >
-              {t.subject}
-              {p.unread[t.id] ? <span className="badge">{p.unread[t.id]}</span> : null}
-            </button>
-          ))}
-          <button role="tab" aria-selected={view === "history"} className={`tab ${view === "history" ? "active" : ""}`} onClick={() => setView("history")}>
-            History
-          </button>
-          <button className="tab" onClick={() => setView("new")}>
-            + New topic
-          </button>
-        </div>
-        {view === "new" && (
+        {sel?.kind === "new" && (
           <div className="card stack">
             <h2>New topic</h2>
             <input type="text" placeholder="Subject, e.g. Release in spring?" value={subject} onChange={(e) => setSubject(e.target.value)} />
@@ -287,7 +349,7 @@ export function Planning({ s }: { s: SessionState }) {
                 onClick={() => {
                   void api().startTopic({ subject: subject.trim() });
                   setSubject("");
-                  setView("topic");
+                  setPick(null);
                 }}
               >
                 Start
@@ -295,8 +357,31 @@ export function Planning({ s }: { s: SessionState }) {
             </div>
           </div>
         )}
-        {view === "history" && <HistoryView />}
-        {view === "topic" && (p.open ? <Conversation open={p.open} leadWorking={p.leadWorking} /> : <p className="muted">Loading…</p>)}
+        {sel?.kind === "history" && (
+          <>
+            <h2>History</h2>
+            <HistoryView />
+          </>
+        )}
+        {sel?.kind === "feature" &&
+          (feature ? (
+            <>
+              <FeatureHeader s={s} f={feature} isOwner={isOwner} />
+              {isOwner && (p.open?.topic.feature === feature.key ? <Conversation open={p.open} leadWorking={p.leadWorking} /> : <p className="muted">Loading…</p>)}
+            </>
+          ) : (
+            <p className="muted">This feature is no longer in the overview.</p>
+          ))}
+        {sel?.kind === "topic" &&
+          (p.open && p.open.topic.id === sel.id ? (
+            <>
+              <h2>{p.open.topic.subject}</h2>
+              <Conversation open={p.open} leadWorking={p.leadWorking} />
+            </>
+          ) : (
+            <p className="muted">Loading…</p>
+          ))}
+        {!sel && <p className="muted">{isOwner ? "Loading…" : "Pick a feature on the left to see what it is about."}</p>}
       </div>
     </div>
   );
