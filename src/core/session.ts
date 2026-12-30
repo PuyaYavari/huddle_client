@@ -15,6 +15,22 @@ export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
 export type CommandMsg = Extract<HostMessage, { type: "command" }>;
+export type OverviewMsg = Extract<HostMessage, { type: "overview" }>;
+export type TopicView = Extract<HostMessage, { type: "topics" }>["topics"][number];
+export type TopicFull = Omit<Extract<HostMessage, { type: "topic" }>, "type" | "id" | "replyTo">;
+
+/** Progress and Planning (client 0005): the overview, what changed lately, the owner's topics. */
+export interface PlanningState {
+  topics: TopicView[];
+  /** The topic shown in Planning. */
+  open: TopicFull | null;
+  leadWorking: boolean;
+  /** Per topic: new lead messages and proposals not seen yet (decision 5). */
+  unread: Record<number, number>;
+}
+
+/** How long a changed feature stays highlighted (product 0003 decision 9). */
+export const HIGHLIGHT_MS = 8000;
 
 /** A command from the host and how far it got (client 0003). */
 export interface CommandState {
@@ -88,6 +104,11 @@ export interface SessionState {
   history: HistoryEntry[];
   /** Recommended changes sent from this machine. */
   recommendations: RecommendationRecord[];
+  /** The feature overview and plan order (client 0005); null until loaded or with an older host. */
+  overview: Omit<OverviewMsg, "type" | "id" | "replyTo"> | null;
+  /** Keys changed lately, highlighted for a while; "order" when the plan order changed. */
+  highlight: string[];
+  planning: PlanningState;
 }
 
 /** What the session needs from the connection; the tests use a fake. */
@@ -136,7 +157,12 @@ export class Session {
     update: { version: null, required: false },
     history: [],
     recommendations: [],
+    overview: null,
+    highlight: [],
+    planning: { topics: [], open: null, leadWorking: false, unread: {} },
   };
+  private planningVisible = false;
+  private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
 
   private readonly runs = new Map<number, RunHandle>();
@@ -195,6 +221,121 @@ export class Session {
     });
     void this.flushUnsent();
     void this.refreshHistory();
+    void this.refreshOverview();
+    if (w.developer.role === "owner") void this.loadTopics();
+  }
+
+  // ---- progress and planning (client 0005) -------------------------------------------
+
+  /** Loads the overview; `changed` keys are highlighted for a while (product 0003 decision 9). */
+  async refreshOverview(changed: string[] = []): Promise<void> {
+    try {
+      const r = await this.transport.request({ type: "overview.get" });
+      if (r.type !== "overview") return;
+      const { features, order, building } = r;
+      this.set({ overview: { features, order, building } });
+      if (changed.length) {
+        this.set({ highlight: [...new Set([...this.state.highlight, ...changed])] });
+        if (this.highlightTimer) clearTimeout(this.highlightTimer);
+        this.highlightTimer = setTimeout(() => this.set({ highlight: [] }), HIGHLIGHT_MS);
+      }
+    } catch {
+      // an older host without Progress: the sections stay empty
+    }
+  }
+
+  private setPlanning(patch: Partial<PlanningState>): void {
+    this.set({ planning: { ...this.state.planning, ...patch } });
+  }
+
+  async loadTopics(): Promise<void> {
+    try {
+      const r = await this.transport.request({ type: "planning.topics" });
+      if (r.type === "topics") this.setPlanning({ topics: r.topics });
+    } catch {
+      // an older host
+    }
+  }
+
+  /** The app shows Planning (or not): what arrives while it's hidden counts as unread. */
+  setPlanningVisible(visible: boolean): void {
+    this.planningVisible = visible;
+    const open = this.state.planning.open?.topic.id;
+    if (visible && open !== undefined && this.state.planning.unread[open]) this.markRead(open);
+  }
+
+  private markRead(topicId: number): void {
+    const unread = { ...this.state.planning.unread };
+    delete unread[topicId];
+    this.setPlanning({ unread });
+  }
+
+  private bumpUnread(topicId: number): void {
+    if (this.planningVisible && this.state.planning.open?.topic.id === topicId) return;
+    this.setPlanning({ unread: { ...this.state.planning.unread, [topicId]: (this.state.planning.unread[topicId] ?? 0) + 1 } });
+  }
+
+  private upsertTopic(t: TopicView): void {
+    const others = this.state.planning.topics.filter((x) => x.id !== t.id);
+    this.setPlanning({ topics: [t, ...others].sort((a, b) => b.lastAt.localeCompare(a.lastAt)) });
+  }
+
+  private showTopic(r: HostMessage): void {
+    if (r.type !== "topic") throw new Error(r.type === "error" ? r.message : `unexpected ${r.type}`);
+    const { topic, messages, proposals, leadWorking } = r;
+    this.setPlanning({ open: { topic, messages, proposals, leadWorking }, leadWorking });
+    this.upsertTopic(topic);
+    this.markRead(topic.id);
+  }
+
+  async openTopic(topicId: number): Promise<void> {
+    await this.run(async () => this.showTopic(await this.transport.request({ type: "planning.topic", topicId })));
+  }
+
+  /** Starts a topic with a subject, or opens a feature's topic (host 0006 decision 14). */
+  async startTopic(spec: { subject?: string; feature?: string }): Promise<void> {
+    await this.run(async () => this.showTopic(await this.transport.request({ type: "planning.open", ...spec })));
+  }
+
+  async sendTopic(text: string): Promise<void> {
+    const open = this.state.planning.open;
+    if (!open) return;
+    await this.run(async () => {
+      await this.transport.request({ type: "planning.send", topicId: open.topic.id, text });
+    });
+  }
+
+  async applyProposal(proposalId: number): Promise<void> {
+    await this.run(async () => {
+      await this.transport.request({ type: "proposal.apply", proposalId });
+    });
+  }
+
+  async rejectProposal(proposalId: number, reason?: string): Promise<void> {
+    await this.run(async () => {
+      await this.transport.request({ type: "proposal.reject", proposalId, ...(reason ? { reason } : {}) });
+    });
+  }
+
+  /** The owner dragged the plan into a new order (product 0003 decision 7). */
+  async reorder(keys: string[]): Promise<void> {
+    const before = this.state.overview;
+    if (before) this.set({ overview: { ...before, order: keys } });
+    await this.run(async () => {
+      try {
+        await this.transport.request({ type: "plan.reorder", keys });
+      } catch (e) {
+        if (before) this.set({ overview: before });
+        throw e;
+      }
+    });
+  }
+
+  async requestOverviewRefresh(): Promise<void> {
+    await this.run(async () => {
+      await this.transport.request({ type: "overview.refresh" });
+      this.notice("Asked the lead to refresh the overview.");
+    });
   }
 
   /** The offered version if it's newer than this app, else null. */
@@ -306,6 +447,31 @@ export class Session {
       case "collision.settled":
         this.notice(`Collision settled (${m.how === "agreed" ? "you agreed" : "the owner decided"}): ${m.outcome}`);
         return this.set({ collisions: this.state.collisions.filter((c) => c.collisionId !== m.collisionId) });
+      case "overview.changed":
+        void this.refreshOverview([...m.keys, ...(m.order ? ["order"] : [])]);
+        return;
+      case "planning.message": {
+        this.upsertTopic(m.topic);
+        const open = this.state.planning.open;
+        if (open && open.topic.id === m.topic.id && !open.messages.some((x) => x.id === m.message.id))
+          this.setPlanning({ open: { ...open, topic: m.topic, messages: [...open.messages, m.message] } });
+        if (m.message.from === "lead") this.bumpUnread(m.topic.id);
+        return;
+      }
+      case "proposal.changed": {
+        const open = this.state.planning.open;
+        if (open && open.topic.id === m.proposal.topicId) {
+          const known = open.proposals.some((p) => p.id === m.proposal.id);
+          this.setPlanning({ open: { ...open, proposals: known ? open.proposals.map((p) => (p.id === m.proposal.id ? m.proposal : p)) : [...open.proposals, m.proposal] } });
+        }
+        if (m.proposal.state === "open") this.bumpUnread(m.proposal.topicId);
+        void this.loadTopics();
+        return;
+      }
+      case "planning.lead": {
+        const open = this.state.planning.open;
+        return this.setPlanning({ leadWorking: m.working, ...(open ? { open: { ...open, leadWorking: m.working } } : {}) });
+      }
     }
   }
 
@@ -622,7 +788,7 @@ export class Session {
 
   /** Owner requests from the app's Owner section (client 0004 decision 6): the reply, or an error. */
   async ownerRequest(message: WithoutId<ClientMessage>): Promise<HostMessage | { error: string }> {
-    const allowed = ["invite.create", "developer.revoke", "developers.list", "queue.list", "question.handOn", "activity.list", "jobs.list", "job.cancel"];
+    const allowed = ["invite.create", "developer.revoke", "developers.list", "queue.list", "question.handOn", "activity.list", "jobs.list", "job.cancel", "plan.history", "questions.byFeature"];
     if (!allowed.includes(message.type)) return { error: `not an owner request: ${message.type}` };
     try {
       return await this.transport.request(message);

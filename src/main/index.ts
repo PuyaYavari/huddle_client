@@ -81,29 +81,33 @@ function showWindow(): void {
   win!.focus();
 }
 
-/** Something needs the developer: a command or an approval, or questions waiting (decision 2). */
-function attention(): { count: number; urgent: boolean } {
+/** Something needs the developer: a command or an approval, questions waiting (decision 2), or the lead's planning replies (client 0005 decision 5). */
+function attention(): { count: number; urgent: boolean; unread: number } {
   const s = service.snapshot().session;
-  if (!s) return { count: 0, urgent: false };
+  if (!s) return { count: 0, urgent: false, unread: 0 };
   const asking = s.commands.filter((c) => c.phase === "asking").length;
+  const unread = Object.values(s.planning.unread).reduce((a, b) => a + b, 0);
   const urgent = asking > 0 || s.approvals.length > 0 || s.collisions.length > 0;
-  return { count: s.waiting.count + asking + s.approvals.length + s.collisions.length + (s.batch ? 1 : 0), urgent };
+  return { count: s.waiting.count + asking + s.approvals.length + s.collisions.length + (s.batch ? 1 : 0) + unread, urgent, unread };
 }
 
 let lastUrgent = false;
+let lastUnread = 0;
 function refreshTray(): void {
   if (!tray) return;
   const snap = service.snapshot();
   const s = snap.session;
-  const { count, urgent } = attention();
+  const { count, urgent, unread } = attention();
   const offline = !s || s.connection !== "connected";
   tray.setImage(offline ? icons.offline() : count > 0 ? icons.attention() : icons.normal());
   const state = !s ? "not joined" : s.connection === "connected" ? `connected to ${snap.host?.replace(/^ws:\/\/|\/ws$/g, "")}` : s.connection;
   tray.setToolTip(`Huddle: ${state}${count ? ` · ${count} waiting for you` : ""}`);
   win?.setOverlayIcon(count > 0 ? icons.attention() : null, count > 0 ? `${count} waiting` : "");
   // Flash the taskbar button when something urgent arrives and the window isn't in front.
-  if (urgent && !lastUrgent && win && !win.isFocused()) win.flashFrame(true);
+  // A new planning reply flashes it too, without a banner (client 0005 decision 5).
+  if (((urgent && !lastUrgent) || unread > lastUnread) && win && !win.isFocused()) win.flashFrame(true);
   lastUrgent = urgent;
+  lastUnread = unread;
 }
 
 function createTray(): void {
@@ -184,6 +188,14 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
   recommend: (note: string) => service.getSession()?.recommend(note),
   approvalDecision: (id: number, ok: boolean, note?: string) => service.getSession()?.approvalDecision(id, ok, note),
   ownerRequest: (m: Parameters<HuddleApi["ownerRequest"]>[0]) => service.getSession()?.ownerRequest(m) ?? { error: "not connected" },
+  refreshOverview: () => service.getSession()?.requestOverviewRefresh(),
+  planningVisible: (v: boolean) => service.getSession()?.setPlanningVisible(v),
+  openTopic: (id: number) => service.getSession()?.openTopic(id),
+  startTopic: (spec: Parameters<HuddleApi["startTopic"]>[0]) => service.getSession()?.startTopic(spec),
+  sendTopic: (text: string) => service.getSession()?.sendTopic(text),
+  applyProposal: (id: number) => service.getSession()?.applyProposal(id),
+  rejectProposal: (id: number, reason?: string) => service.getSession()?.rejectProposal(id, reason),
+  reorderPlan: (keys: string[]) => service.getSession()?.reorder(keys),
   downloadUpdate: () => {
     const src = service.updateSourceNow();
     if (!app.isPackaged) return service.setUpdate({ state: "error", error: "updates work in the installed app only" });

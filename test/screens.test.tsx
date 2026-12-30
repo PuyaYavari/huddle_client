@@ -38,8 +38,11 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
     checkPlace: async (place: string) => ({ folder: `${place}\\Game`, error: place.includes("taken") ? "taken already exists and isn't a copy from this host. Pick another place." : null }),
     chooseFolder: async () => null,
   };
-  for (const name of ["requestBatch", "setDraft", "submit", "stopBatch", "clarify", "messageLead", "decideCommand", "reportCommand", "stopCommand", "approvalDecision", "ownerRequest"] as const)
+  for (const name of ["requestBatch", "setDraft", "submit", "stopBatch", "clarify", "messageLead", "decideCommand", "reportCommand", "stopCommand", "approvalDecision", "ownerRequest", "openTopic", "startTopic", "sendTopic", "applyProposal", "rejectProposal"] as const)
     (delegated as Record<string, unknown>)[name] = (...args: unknown[]) => (session as unknown as Record<string, (...a: unknown[]) => unknown>)[name]!(...args);
+  // Names that differ between the window's API and the session (as in main/index.ts).
+  for (const [name, method] of [["refreshOverview", "requestOverviewRefresh"], ["planningVisible", "setPlanningVisible"], ["reorderPlan", "reorder"]] as const)
+    (delegated as Record<string, unknown>)[name] = (...args: unknown[]) => (session as unknown as Record<string, (...a: unknown[]) => unknown>)[method]!(...args);
   const api = new Proxy(delegated, {
     get: (target, name: string) => (...args: unknown[]) => {
       calls.push({ name, args });
@@ -324,5 +327,196 @@ describe("messages, owner and updates", () => {
     expect((screen.getByRole("radio", { name: "Follow Windows" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("radio", { name: "Dark" }));
     expect(calls.find((c) => c.name === "setSettings")!.args[0]).toEqual({ theme: "dark" });
+  });
+});
+
+// ---- progress and planning (client 0005) ----------------------------------------------
+
+const now = new Date().toISOString();
+type Feature = Extract<HostMessage, { type: "overview" }>["features"][number];
+function feat(key: string, extra: Partial<Feature> = {}): Feature {
+  return { key, level: "project", parent: null, group: null, name: key, status: "Discussing", description: "", milestones: [], docs: [], questions: { unanswered: 0, total: 0 }, updatedAt: now, ...extra };
+}
+const FEATURES = [
+  feat("product/0003", { level: "product", name: "Villager AI", group: "Villager AI", status: "In progress (Puya)", description: "Villagers that **think**.\n\n| Part | State |\n|---|---|\n| Brain | done |", milestones: [{ text: "discussed", done: true }, { text: "built", done: false }], questions: { unanswered: 2, total: 9 } }),
+  feat("mod/0007", { parent: "product/0003", name: "Brain", status: "Done", milestones: [{ text: "built", done: true }] }),
+  feat("mod/0008", { parent: "product/0003", name: "Offline life", questions: { unanswered: 2, total: 4 } }),
+  feat("product/0002", { level: "product", name: "Safe districts", status: "Done" }),
+  feat("plan/languages", { level: "plan", name: "Languages", status: "Not scheduled" }),
+];
+
+/** A fake host for the planning requests, with one topic and its proposals. */
+function planningHost(role: "owner" | "developer") {
+  const c = connected(role);
+  const topic = { id: 1, subject: "Feature order", feature: null, startedBy: "owner" as const, why: null, createdAt: now, lastAt: now, lastFrom: null, openProposals: 1 };
+  const proposal = { id: 5, topicId: 1, title: "Languages before Quests", why: "Translators are ready", changes: [{ what: "Plan order", before: "Quests, Languages", after: "Languages, Quests" }], state: "open" as const, reason: null, commits: [], diff: null, createdAt: now, decidedAt: null };
+  let order = ["product/0003", "plan/languages"];
+  c.t.reply = (m) => {
+    switch (m.type) {
+      case "overview.get":
+        return { type: "overview", id: "o", replyTo: "x", features: FEATURES, order, building: false };
+      case "planning.topics":
+        return { type: "topics", id: "t", replyTo: "x", topics: [topic] };
+      case "planning.topic":
+      case "planning.open":
+        return { type: "topic", id: "t", replyTo: "x", topic, messages: [{ id: 1, topicId: 1, from: "lead", text: "Here's the order:\n- **Villager AI**\n- Languages", at: now }], proposals: [proposal], leadWorking: false };
+      case "plan.reorder":
+        order = m.keys;
+        return { type: "ok", id: "k", replyTo: "x" };
+      case "plan.history":
+        return { type: "history", id: "h", replyTo: "x", items: [{ id: 1, at: now, why: "Plan: languages added", commit: ".@abcdef1234567890", files: ["features/README.md"], diff: "diff --git a/features/README.md b/features/README.md\n--- a/features/README.md\n+++ b/features/README.md\n@@ -1,2 +1,2 @@\n-1. Quests\n+1. Languages\n", proposalId: 5 }] };
+      case "questions.byFeature":
+        return {
+          type: "feature.questions",
+          id: "q",
+          replyTo: "x",
+          groups: [
+            { key: "mod/0008", name: "mod/0008 Offline life", unanswered: [{ id: 7, topic: "mod/features/0008/README.md", text: "Do villagers sleep?", state: "assigned", assignedTo: "Adrian", target: null, waitingSince: now, heldOn: [] }], answered: [{ questionId: 3, text: "Night shifts?", by: "Puya", answer: "Yes", at: now }] },
+            { key: null, name: "General", unanswered: [], answered: [{ questionId: 1, text: "Tabs?", by: "Adrian", answer: "Spaces", at: now }] },
+          ],
+        };
+      case "messages.history":
+        return { type: "messages", id: "m", replyTo: "x", entries: [] };
+      default:
+        return { type: "ok", id: "r", replyTo: "x" };
+    }
+  };
+  return { ...c, topic, proposal };
+}
+
+describe("progress (client 0005 decisions 2, 6)", () => {
+  it("shows product features in tabs with bars and counts, expanding to the description, checklist and project features", async () => {
+    const { s } = planningHost("developer");
+    await s.refreshOverview();
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Progress" }));
+    expect(screen.getByRole("tab", { name: /In progress 1/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Not started yet 1/ })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Complete 1/ })).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "Villager AI progress" }).getAttribute("aria-valuenow")).toBe("1");
+    expect(screen.getByText("2/9 questions")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /mod\/0007/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Villager AI/ }));
+    expect(screen.getByText("think").tagName).toBe("B");
+    expect(screen.getByRole("cell", { name: "done" })).toBeTruthy();
+    expect(screen.getByText(/☐ built/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /mod\/0007 Brain/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Discuss in Planning" })).toBeNull(); // developers don't plan
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: /Not started yet/ }));
+    expect(screen.getByText("Languages")).toBeTruthy();
+  });
+
+  it("says the overview is being built, and highlights what changed", async () => {
+    const { s, t } = planningHost("owner");
+    const reply = t.reply;
+    t.reply = (m) => (m.type === "overview.get" ? { type: "overview", id: "o", replyTo: "x", features: [], order: [], building: true } : reply(m));
+    await s.refreshOverview();
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Progress" }));
+    expect(screen.getByText(/The lead is building the overview/)).toBeTruthy();
+    t.reply = reply;
+    await act(async () => {
+      s.handle({ type: "overview.changed", id: "c", keys: ["product/0003"], order: false });
+      await tick(20);
+    });
+    expect(screen.getByRole("button", { name: /Villager AI/ }).closest(".feature")!.className).toContain("highlight");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(t.last("overview.refresh")).toBeTruthy();
+  });
+});
+
+describe("planning (client 0005 decisions 1, 3-5, 7)", () => {
+  it("shows the order and the open topic; the owner reorders, writes, applies and rejects proposals", async () => {
+    const { s, t } = planningHost("owner");
+    await act(async () => {
+      s.welcomed(welcome("owner"));
+      await tick(20);
+    });
+    const { api } = fakeApi(s);
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Planning" }));
+    await act(() => tick(20));
+    const order = screen.getByRole("list", { name: "Plan order" });
+    expect(within(order).getAllByRole("listitem").map((li) => li.textContent)).toEqual([expect.stringContaining("Villager AI"), expect.stringContaining("Languages")]);
+    // The lead's reply as markdown; the proposal card.
+    expect(screen.getByText("Villager AI", { selector: "b" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Proposal: Languages before Quests" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Move Languages up" }));
+    await act(() => tick(10));
+    expect(t.last("plan.reorder")).toMatchObject({ keys: ["plan/languages", "product/0003"] });
+    expect(within(order).getAllByRole("listitem")[0]!.textContent).toContain("Languages");
+    fireEvent.change(screen.getByPlaceholderText("Write to the lead…"), { target: { value: "Why Languages first?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await act(() => tick(10));
+    expect(t.last("planning.send")).toMatchObject({ topicId: 1, text: "Why Languages first?" });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(t.last("proposal.apply")).toMatchObject({ proposalId: 5 });
+    fireEvent.click(screen.getByRole("button", { name: "Reject…" }));
+    fireEvent.change(screen.getByPlaceholderText(/Why not/), { target: { value: "Quests first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    await act(() => tick(10));
+    expect(t.last("proposal.reject")).toMatchObject({ proposalId: 5, reason: "Quests first" });
+    // The history with its diff.
+    fireEvent.click(screen.getByRole("tab", { name: "History" }));
+    await act(() => tick(20));
+    expect(screen.getByText("Plan: languages added")).toBeTruthy();
+    expect(screen.getByText("+1. Languages").className).toContain("add");
+  });
+
+  it("counts the lead's replies while elsewhere, as a badge on Planning; a new topic and the waiting note", async () => {
+    const { s, t, topic } = planningHost("owner");
+    await act(async () => {
+      s.welcomed(welcome("owner"));
+      await tick(20);
+    });
+    await show(fakeApi(s).api);
+    await act(async () => {
+      s.handle({ type: "planning.message", id: "pm", topic: { ...topic, lastFrom: "lead" }, message: { id: 9, topicId: 1, from: "lead", text: "A new idea", at: now } });
+      await tick(10);
+    });
+    expect(within(screen.getByRole("button", { name: /Planning/ })).getByText("1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Planning/ }));
+    await act(() => tick(30));
+    expect(s.getState().planning.unread).toEqual({});
+    await act(async () => {
+      s.handle({ type: "planning.message", id: "pm2", topic: { ...topic, lastFrom: "owner" }, message: { id: 10, topicId: 1, from: "owner", text: "Hm?", at: new Date(Date.now() + 1000).toISOString() } });
+      s.handle({ type: "planning.lead", id: "pl", working: true });
+      await tick(10);
+    });
+    expect(screen.getByText(/The lead is working on something else; it answers this next/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "+ New topic" }));
+    fireEvent.change(screen.getByPlaceholderText(/Subject/), { target: { value: "Release in spring?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    await act(() => tick(10));
+    expect(t.last("planning.open")).toMatchObject({ subject: "Release in spring?" });
+  });
+
+  it("shows developers only the order, read-only", async () => {
+    const { s } = planningHost("developer");
+    await s.refreshOverview();
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Planning" }));
+    expect(within(screen.getByRole("list", { name: "Plan order" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /Move .* up/ })).toBeNull();
+    expect(screen.queryByPlaceholderText("Write to the lead…")).toBeNull();
+  });
+});
+
+describe("the owner's open questions by feature (product 0003 decision 10)", () => {
+  it("has a box per feature with unanswered/total; answered ones folded", async () => {
+    const { s } = planningHost("owner");
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Owner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open questions" }));
+    await act(() => tick(20));
+    const box = screen.getByText("mod/0008 Offline life").closest("details")!;
+    expect(box.open).toBe(true);
+    expect(within(box).getByText("1/2 unanswered")).toBeTruthy();
+    expect(within(box).getByText("Do villagers sleep?")).toBeTruthy();
+    expect(within(box).getByText("Answered (1)")).toBeTruthy();
+    const general = screen.getByText("General").closest("details")!;
+    expect(general.open).toBe(false);
+    expect(within(general).getByText("0/1 unanswered")).toBeTruthy();
   });
 });

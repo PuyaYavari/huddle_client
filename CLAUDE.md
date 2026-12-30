@@ -3,7 +3,7 @@
 The Huddle desktop app each developer runs to connect to a host: shows questions and sends answers, runs the commands the host asks for and sends back the results, sends recommended changes, and gives the owner their screens. Never talks to Claude and needs no Claude account. Product goal, architecture, settled decisions and how we work (including the development process): see the workspace root `../CLAUDE.md`. Feature logs (decisions, reasons, scenarios, commits): `features/`. Related projects (siblings of this folder): `../host`: the central agent the client connects to, which also serves this app's installer and updates.
 
 ## Status
-0001 Connection and identity, 0002 Question UI and 0003 Command runner are Done (2026-12-29). 0004 Desktop app (the Electron app replacing the terminal client) is Done (2026-12-30). 0005 Progress and planning is being discussed.
+0001 Connection and identity, 0002 Question UI and 0003 Command runner are Done (2026-12-29). 0004 Desktop app (the Electron app replacing the terminal client) is Done (2026-12-30). 0005 Progress and planning is built (2026-12-30), waiting for Puya's try.
 
 ## Stack
 Electron 45 desktop app, TypeScript (strict), React 19 for the window, electron-vite 6 (Vite 7), electron-builder 26 (Windows NSIS installer, unsigned), electron-updater (updates from the joined host), `ws`. Node 24 or newer to build. Tests: Vitest (core), React Testing Library in jsdom (screens), Playwright for Electron (end to end). The protocol schemas come from `../host/protocol` (local-path dependency, bundled into the app): build the host first. The app brings its own git (MinGit) in the installer.
@@ -13,7 +13,7 @@ Electron 45 desktop app, TypeScript (strict), React 19 for the window, electron-
 - `src/main/`: the Electron main process. `index.ts` (window, tray with a waiting count, taskbar flash, auto-updater, IPC handlers checked against the allowed calls and the sender, single instance, `--hidden` for start with Windows, `HUDDLE_USER_DATA` for tests), `service.ts` (`ClientService`: joins with the invite, then on the welcome uses the codebase itself (host's computer), the known folder, or asks for a place (the `folder` phase); owns the `Session`, settings, folder moves, checks).
 - `src/preload/index.ts`: exposes `window.huddle` (the calls in `src/shared/api.ts`) and nothing else.
 - `src/shared/api.ts`: the bridge's types (`Snapshot`, `HuddleApi`) and `CALLS`, the only actions the window may call.
-- `src/renderer/`: the window (React). `src/App.tsx` (setup or the shell: sidebar, banners, status bar), `src/screens/` (Questions, Commands, Changes, Messages, Owner, Setup, Settings), `src/styles.css` (follows the system's light/dark setting).
+- `src/renderer/`: the window (React). `src/App.tsx` (setup or the shell: sidebar, banners, status bar), `src/screens/` (Questions, Commands, Changes, Messages, Progress, Planning, Owner, Setup, Settings; `Markdown.tsx` renders the lead's markdown as React elements, never HTML; `Diff.tsx` shows unified diffs folded per file), `src/styles.css` (follows the system's light/dark setting).
 - `scripts/`: `make-icons.mjs` (generates `resources/*.png`), `fetch-mingit.mjs` (MinGit into `resources/mingit`, not committed).
 - Tests: `test/` (Vitest: `session`, `commands`, `dir`, `connection` against a real host on localhost, `screens.test.tsx` with React Testing Library; `fakes.ts`), `e2e/app.spec.ts` (Playwright: the real app against a real in-process host; `HUDDLE_E2E_EXE=release/win-unpacked/Huddle.exe` runs the packaged app with git off its PATH).
 

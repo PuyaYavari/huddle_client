@@ -85,59 +85,82 @@ function Approvals({ s }: { s: SessionState }) {
   );
 }
 
+/** Open questions grouped by feature (product 0003 decision 10): a box per feature in plan order, "General" last. */
 function OpenQuestions() {
-  const { data, error, reload } = useOwnerList({ type: "queue.list" }, "queue");
+  const { data, error, reload } = useOwnerList({ type: "questions.byFeature" }, "feature.questions");
   const [handTo, setHandTo] = useState<Record<number, string>>({});
   return (
-    <div className="card">
+    <div className="stack">
       <div className="spread">
-        <h2>Open questions</h2>
+        <h2>Open questions by feature</h2>
         <button onClick={() => void reload()}>Refresh</button>
       </div>
       {error && <div className="error">{error}</div>}
-      {data && data.questions.length === 0 && <p className="muted">No open questions.</p>}
-      {data && data.questions.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>Question</th>
-              <th>State</th>
-              <th>With</th>
-              <th>Waiting since</th>
-              <th>Hand on</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.questions.map((q) => (
-              <tr key={q.id}>
-                <td>Q{q.id}</td>
-                <td>
-                  <div className="muted small">{q.topic}</div>
-                  {q.text}
-                </td>
-                <td>{q.state}</td>
-                <td>{q.assignedTo ?? (q.target ? `kept for ${q.target}` : q.heldOn.length ? `held on ${q.heldOn.map((h) => `Q${h}`).join(", ")}` : "—")}</td>
-                <td className="small">{new Date(q.waitingSince).toLocaleString()}</td>
-                <td>
-                  <div className="row">
-                    <input type="text" style={{ width: 110 }} placeholder="name or empty" value={handTo[q.id] ?? ""} onChange={(e) => setHandTo({ ...handTo, [q.id]: e.target.value })} />
-                    <button
-                      onClick={async () => {
-                        const to = handTo[q.id]?.trim();
-                        await api().ownerRequest({ type: "question.handOn", questionId: q.id, ...(to ? { to } : {}) });
-                        void reload();
-                      }}
-                    >
-                      Hand on
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {data && data.groups.length === 0 && <div className="card empty">No questions yet.</div>}
+      {data?.groups.map((g) => (
+        <details key={g.key ?? "general"} className="card qgroup" open={g.unanswered.length > 0}>
+          <summary>
+            <b>{g.name}</b>{" "}
+            <span className={`pill ${g.unanswered.length ? "warn" : "ok"}`}>
+              {g.unanswered.length}/{g.unanswered.length + g.answered.length} unanswered
+            </span>
+          </summary>
+          {g.unanswered.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Question</th>
+                  <th>State</th>
+                  <th>With</th>
+                  <th>Waiting since</th>
+                  <th>Hand on</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.unanswered.map((q) => (
+                  <tr key={q.id}>
+                    <td>Q{q.id}</td>
+                    <td>
+                      <div className="muted small">{q.topic}</div>
+                      {q.text}
+                    </td>
+                    <td>{q.state}</td>
+                    <td>{q.assignedTo ?? (q.target ? `kept for ${q.target}` : q.heldOn.length ? `held on ${q.heldOn.map((h) => `Q${h}`).join(", ")}` : "—")}</td>
+                    <td className="small">{new Date(q.waitingSince).toLocaleString()}</td>
+                    <td>
+                      <div className="row">
+                        <input type="text" style={{ width: 110 }} placeholder="name or empty" value={handTo[q.id] ?? ""} onChange={(e) => setHandTo({ ...handTo, [q.id]: e.target.value })} />
+                        <button
+                          onClick={async () => {
+                            const to = handTo[q.id]?.trim();
+                            await api().ownerRequest({ type: "question.handOn", questionId: q.id, ...(to ? { to } : {}) });
+                            void reload();
+                          }}
+                        >
+                          Hand on
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {g.answered.length > 0 && (
+            <details className="answered">
+              <summary className="small">Answered ({g.answered.length})</summary>
+              <ul>
+                {g.answered.map((a) => (
+                  <li key={a.questionId} className="small">
+                    <b>Q{a.questionId}</b> {a.text} <span className="muted">→ {a.by}:</span> {a.answer} <span className="muted">({new Date(a.at).toLocaleString()})</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </details>
+      ))}
     </div>
   );
 }

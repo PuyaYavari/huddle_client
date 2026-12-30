@@ -29,6 +29,12 @@ None.
 ## Database
 None (the app keeps no data of its own for this).
 
+## Built (2026-12-30, version 0.3.0)
+- **Session** (`src/core/session.ts`): the overview (fetched on sign-in, refreshed per `overview.changed`, changed features highlighted for 8 s), planning state for the owner (topics, the open topic, unread count, whether the lead is working), and the actions: open/start/send topic, apply/reject proposal, reorder (shown at once, rolled back if the host refuses), refresh. Unread lead replies make the taskbar flash and count in the tray.
+- **Screens:** `Progress.tsx` (the three tabs, rows with bar and counts, expanding to the description, checklist and project features; "Discuss in Planning" and Refresh for the owner; "The lead is building the overview…" while empty), `Planning.tsx` (the order on the left with drag and ↑/↓ buttons, read-only for developers; topic tabs, "+ New topic", the conversation with proposal cards and Apply / Reject…, the History tab with diffs), `Owner.tsx` (open questions in a box per feature: unanswered / total, open when something is unanswered, answered folded), `Markdown.tsx` (a small safe markdown renderer: headings, lists, tables, code, bold/italic, https links), `Diff.tsx` (unified diffs per file, folded).
+- **Note:** a `useEffect` must not return `element.scrollIntoView(...)`: newer Chromium returns a Promise there, which React calls as a cleanup ("x is not a function"). The effects use braces.
+- **Tests:** 6 new screen tests (Progress ×2, Planning ×3, Owner boxes; 45 pass); the owner e2e test now goes through Progress, a highlight, a planning message, a reply and a proposal from the lead, Apply, a reorder and the questions by feature, against the real host's `Planning`. Both e2e tests pass, in development and with the packaged app.
+
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|

@@ -51,7 +51,9 @@ export interface JoinRequest {
   code: string;
 }
 
-export type OwnerRequest = WithoutId<Extract<ClientMessage, { type: "invite.create" | "developer.revoke" | "developers.list" | "queue.list" | "question.handOn" | "activity.list" | "jobs.list" | "job.cancel" }>>;
+export type OwnerRequest = WithoutId<
+  Extract<ClientMessage, { type: "invite.create" | "developer.revoke" | "developers.list" | "queue.list" | "question.handOn" | "activity.list" | "jobs.list" | "job.cancel" | "plan.history" | "questions.byFeature" }>
+>;
 
 export interface HuddleApi {
   snapshot(): Promise<Snapshot>;
@@ -100,6 +102,16 @@ export interface HuddleApi {
   approvalDecision(approvalId: number, approve: boolean, note?: string): Promise<void>;
   ownerRequest(message: OwnerRequest): Promise<HostMessage | { error: string }>;
 
+  // progress and planning (client 0005)
+  refreshOverview(): Promise<void>;
+  planningVisible(visible: boolean): Promise<void>;
+  openTopic(topicId: number): Promise<void>;
+  startTopic(spec: { subject?: string; feature?: string }): Promise<void>;
+  sendTopic(text: string): Promise<void>;
+  applyProposal(proposalId: number): Promise<void>;
+  rejectProposal(proposalId: number, reason?: string): Promise<void>;
+  reorderPlan(keys: string[]): Promise<void>;
+
   // updates (decision 9)
   downloadUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
@@ -143,6 +155,14 @@ export const CALLS = [
   "recommend",
   "approvalDecision",
   "ownerRequest",
+  "refreshOverview",
+  "planningVisible",
+  "openTopic",
+  "startTopic",
+  "sendTopic",
+  "applyProposal",
+  "rejectProposal",
+  "reorderPlan",
   "downloadUpdate",
   "installUpdate",
   "copyText",

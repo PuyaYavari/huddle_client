@@ -1,7 +1,8 @@
 // The desktop app end to end (client 0004 decision 20): the built app against a real host on
 // localhost. Setup with a pasted invite message, a question batch step by step to the review
 // page and submit, a command with approval, live output and a report, the conversation with
-// the lead, the owner's invite and developer screens, the update banner. Screenshots of each
+// the lead, the owner's invite and developer screens, the update banner, Progress and
+// Planning with the test playing the lead (client 0005). Screenshots of each
 // step go to test-results/screens.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ import { AppReleases } from "../../host/server/dist/apps.js";
 import { CommandCenter, type CommandOutcome } from "../../host/server/dist/commands.js";
 import { Desk } from "../../host/server/dist/desk.js";
 import { Host } from "../../host/server/dist/host.js";
+import { Planning } from "../../host/server/dist/planning.js";
 import { Store } from "../../host/server/dist/store.js";
 import { inviteMessage } from "../src/core/invite.js";
 
@@ -26,7 +28,11 @@ let host: Host;
 let desk: Desk;
 let commands: CommandCenter;
 let apps: AppReleases;
+let planning: Planning;
 let address: string;
+
+/** A milestone checklist with `done` of `total` ticked. */
+const ms = (done: number, total: number) => Array.from({ length: total }, (_, i) => ({ text: ["discussed", "documents agreed", "built", "tested", "confirmed"][i] ?? `step ${i}`, done: i < done }));
 
 test.beforeAll(async () => {
   if (!existsSync(join(client, "out", "main", "index.cjs"))) throw new Error("build the app first: npm run build:app");
@@ -55,6 +61,15 @@ test.beforeAll(async () => {
   host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, app: apps, localDevelopers: false });
   commands = new CommandCenter({ store, codebase, dataDir: join(base, "data"), send: (id, m) => host.sendTo(id, m as never) });
   host.use(commands);
+  planning = new Planning({ store, codebase, broadcast: (m) => host.broadcast(m), sendToOwner: (m) => host.sendToOwner(m), queue: () => desk.queue(), pushDelayMs: 50 });
+  host.use(planning);
+  // The overview as a lead would have written it (host 0006 decision 1).
+  planning.setFeature({ key: "product/0003", level: "product", group: "Villager AI", name: "Villager AI: mind", status: "In progress (Puya)", description: "Villagers that **plan their day**: work, eat, sleep.\n\n- brain first\n- then offline life", milestones: ms(3, 5), docs: [] });
+  planning.setFeature({ key: "mod/0007", level: "project", parent: "product/0003", name: "Villager brain", status: "Done", description: "The brain.", milestones: ms(5, 5), docs: [] });
+  planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Discussing", description: "Life goes on while nobody's near.", milestones: ms(1, 5), docs: ["features/0008/README.md"] });
+  planning.setFeature({ key: "product/0002", level: "product", name: "Safe districts", status: "Done", description: "Walls and guards.", milestones: ms(5, 5), docs: [] });
+  planning.setFeature({ key: "plan/languages", level: "plan", name: "Languages", status: "Not scheduled", description: "Translations.", milestones: [], docs: [] });
+  planning.setPlanOrder(["product/0003", "plan/languages"]);
   const [bound] = await host.start();
   address = `ws://127.0.0.1:${bound!.port}/ws`;
 });
@@ -214,6 +229,46 @@ test("the owner: invites and developers", async () => {
     await page.getByRole("button", { name: "Developers" }).click();
     await expect(page.getByRole("row", { name: /Puya owner online/ })).toBeVisible();
     await shot(page, "puya-02-developers");
+
+    // Progress (client 0005 decision 2): tabs, bars, a row expanded.
+    await page.getByRole("button", { name: "Progress" }).click();
+    await page.getByRole("button", { name: /Villager AI: mind/ }).click();
+    await expect(page.getByText("plan their day")).toBeVisible();
+    await expect(page.getByRole("button", { name: /mod\/0008 Offline life/ })).toBeVisible();
+    await shot(page, "puya-03-progress");
+    // A change from the lead is highlighted (product 0003 decision 9).
+    planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Agreed", description: "Life goes on.", milestones: ms(2, 5), docs: ["features/0008/README.md"] });
+    await expect(page.locator(".feature.highlight")).toHaveCount(1, { timeout: 5000 });
+
+    // Planning (client 0005 decision 1): the order, a topic with the lead, a proposal applied.
+    const toLead: string[] = [];
+    planning.on("lead", (text) => toLead.push(text));
+    await page.getByRole("button", { name: "Planning", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "Feature order" })).toBeVisible();
+    await page.getByPlaceholder("Write to the lead…").fill("Should Languages come before Villager AI?");
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByText("Waiting for the lead…")).toBeVisible();
+    await expect.poll(() => toLead.some((t) => t.includes("Should Languages come before Villager AI?"))).toBe(true);
+    const topicId = planning.topicList().find((t) => t.subject === "Feature order")!.id;
+    planning.leadReply(topicId, "Not yet:\n- translators aren't lined up\n- **Villager AI** is half done");
+    planning.propose(topicId, "Languages after Villager AI", "Keeps the team on one thing", [{ what: "Plan order", before: "(Languages unscheduled)", after: "Villager AI, then Languages" }]);
+    await expect(page.getByRole("heading", { name: "Proposal: Languages after Villager AI" })).toBeVisible();
+    await shot(page, "puya-04-planning");
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page.getByText("The lead is making the change in the docs…")).toBeVisible();
+    await expect.poll(() => toLead.some((t) => t.includes("APPLIED proposal"))).toBe(true);
+    // Reorder with the arrows; the lead is asked to write it down (decision 7).
+    await page.getByRole("button", { name: "Move Languages up" }).click();
+    await expect.poll(() => planning.overview().order).toEqual(["plan/languages", "product/0003"]);
+    await expect.poll(() => toLead.some((t) => t.includes("dragged the plan into a new order"))).toBe(true);
+
+    // Open questions by feature (product 0003 decision 10).
+    desk.ask({ topic: "features/0008/README.md", text: "Do villagers sleep at night?", options: ["Yes (Recommended)", "No"] });
+    await page.getByRole("button", { name: "Owner" }).click();
+    await page.getByRole("button", { name: "Open questions" }).click();
+    await expect(page.getByText("mod/0008 Offline life")).toBeVisible();
+    await expect(page.getByText("Do villagers sleep at night?")).toBeVisible();
+    await shot(page, "puya-05-questions-by-feature");
   } finally {
     await app.close();
   }

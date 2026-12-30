@@ -1,5 +1,5 @@
 // The app's window (client 0004): setup until a host is joined, then the shell with a sidebar
-// (Questions, Commands, Changes, Messages, Owner), banners for what's waiting, and a status bar
+// (Questions, Commands, Changes, Messages, Progress, Planning, Owner), banners for what's waiting, and a status bar
 // (decision 12). Settings is a page opened from the status bar (decision 8).
 import { useEffect, useState } from "react";
 import type { Snapshot } from "../../shared/api";
@@ -8,11 +8,13 @@ import { Changes } from "./screens/Changes";
 import { Commands } from "./screens/Commands";
 import { Messages } from "./screens/Messages";
 import { Owner } from "./screens/Owner";
+import { Planning } from "./screens/Planning";
+import { Progress } from "./screens/Progress";
 import { Questions } from "./screens/Questions";
 import { SettingsPage } from "./screens/Settings";
 import { FolderStep, Setup } from "./screens/Setup";
 
-export type Section = "questions" | "commands" | "changes" | "messages" | "owner" | "settings";
+export type Section = "questions" | "commands" | "changes" | "messages" | "progress" | "planning" | "owner" | "settings";
 
 export function App() {
   const snap = useSnapshot();
@@ -42,6 +44,8 @@ function Shell({ snap }: { snap: Snapshot }) {
     { id: "commands", label: "Commands", count: asking.length || (running ? 1 : 0), warn: asking.length > 0 },
     { id: "changes", label: "Changes" },
     { id: "messages", label: "Messages" },
+    { id: "progress", label: "Progress" },
+    { id: "planning", label: "Planning", count: isOwner ? Object.values(s.planning.unread).reduce((a, b) => a + b, 0) : 0 },
     ...(isOwner ? [{ id: "owner" as Section, label: "Owner", count: s.approvals.length, warn: s.approvals.length > 0 }] : []),
   ];
 
@@ -66,6 +70,16 @@ function Shell({ snap }: { snap: Snapshot }) {
         {section === "commands" && <Commands s={s} />}
         {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
         {section === "messages" && <Messages s={s} />}
+        {section === "progress" && (
+          <Progress
+            s={s}
+            discuss={(key) => {
+              setSection("planning");
+              void api().startTopic({ feature: key });
+            }}
+          />
+        )}
+        {section === "planning" && <Planning s={s} />}
         {section === "owner" && isOwner && <Owner s={s} host={snap.host} />}
         {section === "settings" && <SettingsPage snap={snap} />}
       </main>
