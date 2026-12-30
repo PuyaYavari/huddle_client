@@ -9,15 +9,22 @@ The app's Progress and Planning sections, and the Owner's open questions grouped
 
 ## Carried over from product 0003
 - **Progress** (sidebar, everyone; decisions 2-4, 12): tabs In progress / Not started yet / Complete; product features with their project features inside, each with a bar (milestones done / total) and unanswered / total questions; expanded, the description and the checklist; feature groups as a label; "updated … ago".
-- **Planning** (sidebar; decisions 5-9, 12): the feature order with drag to reorder (owner), read-only for developers; threads with the lead (order, future, one per feature) with full-text replies; proposal cards (before → after, Apply / Reject); highlights after changes; the plan history with before/after diffs; a Refresh button (decision 11).
+- **Planning** (sidebar; decisions 5-9, 12): the feature order with drag to reorder (owner), read-only for developers; topics with the lead (order, future, one per feature) with full-text replies; proposal cards (before → after, Apply / Reject); highlights after changes; the plan history with before/after diffs; a Refresh button (decision 11).
 - **Owner → Open questions** (decision 10): a collapsible box per feature (plan order, "General" last) with the name and unanswered / total; boxes with unanswered questions start open; unanswered questions as today (who, how long, hand on); answered folded under "Answered (n)" with who and the answer.
 
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+| 1 | **Planning: the plan order on the left, the open thread on the right.** The order stays visible (the owner drags to reorder; plan items without a folder marked "plan"); threads are tabs above the conversation (Feature order, Future, one per feature opened, History); clicking a feature opens its thread; proposal cards sit in the conversation with Apply / Reject…; the message box at the bottom. Dropped: a thread list with one thread full width (the order would be hidden while discussing it) | Recommended and chosen (2026-12-30) |
+| 2 | **Progress: a row per product feature with its bar and counts, expanding in place:** name, group label, bar (milestones done / total), questions unanswered / total; expanded, the description, the checklist and its project features as smaller rows, each expandable the same way. Dropped: cards in a grid with a detail page | Recommended and chosen (2026-12-30) |
+| 3 | **The lead's replies and the feature descriptions are rendered as markdown** (headings, lists, tables, code), safely: no HTML, links open in the browser. Dropped: plain text | Recommended and chosen (2026-12-30) |
+| 4 | **Diffs are unified, per file, folded, removed/added lines in red/green,** long unchanged parts hidden. Dropped: side by side (needs a wide window) | Recommended and chosen (2026-12-30) |
+| 5 | **New replies: a badge on Planning and on the topic's tab, plus the taskbar flash** and the orange tray icon when the window is hidden; the badge counts unread replies and open proposals. No banner (banners are for what blocks work). Dropped: badge only; a banner | Recommended and chosen (2026-12-30) |
+| 6 | **The first overview is built by itself:** Progress shows "The lead is building the overview…" until the first features arrive, then fills in as they come (host 0006 decision 13). Dropped: building only when the owner presses Refresh | Recommended and chosen (2026-12-30) |
+| 7 | **"Topics", not "threads", in the app:** the owner starts one with a subject, or opens a feature's topic from its row; topics the lead added show who started them and why (host 0006 decision 14) | Puya (2026-12-30): "thread" wasn't clear; they're topics, started by the owner directly or added by the lead |
 
 ## Open questions
-- Layout of Progress and Planning; how replies are rendered (markdown); the diff view.
+None.
 
 ## Database
 None (the app keeps no data of its own for this).
