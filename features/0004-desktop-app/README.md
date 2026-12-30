@@ -74,3 +74,4 @@ None (the config folder is unchanged).
 |---|---|---|---|
 | [cad24e7](https://github.com/PuyaYavari/huddle_client/commit/cad24e70a81e0e732a8af1ab811a4423438eb959) | 2026-12-29 | – | The Electron app replaces the terminal client: core, main process, window, tests, installer |
 | [65f004c](https://github.com/PuyaYavari/huddle_client/commit/65f004ced713342c668a77ba2de5ab5a98708661) | 2026-12-30 | – | 0.2.1: decisions 13-15 (nothing pre-chosen, a click moves on, Stop here, theme switch); next batch starts at its first question |
+| [354250e](https://github.com/PuyaYavari/huddle_client/commit/354250ef68d423558e5a150a75eec39808671d99) | 2026-12-30 | – | 0.2.2: new icon, hub and team |
