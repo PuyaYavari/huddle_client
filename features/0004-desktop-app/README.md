@@ -1,6 +1,6 @@
 # Desktop app (client)
 
-**Status:** In progress (agreed 2026-12-29; started 2026-12-29) · discussed together with host 0005 Serving the app · **Project:** client (`client/`)
+**Status:** Done (2026-12-30, confirmed by Puya; agreed 2026-12-29) · discussed together with host 0005 Serving the app · **Project:** client (`client/`)
 **Related:** host 0005 Serving the app
 **Product feature:** [0002 Graphical UI](../../../features/0002-graphical-ui/README.md)
 
@@ -49,7 +49,7 @@ Replace the terminal client with an Electron desktop app for developers and the 
 - **End to end** (Playwright for Electron, `e2e/app.spec.ts`, 2 tests): the real app against a real host started in-process from `../host/server/dist` on a sample codebase: a developer's setup, a question batch, a command with live output and its result, messages, an update offered after `publish-app`; the owner's invites and developers. Screenshots of each step go to `test-results/screens/`. With `HUDDLE_E2E_EXE=release/win-unpacked/Huddle.exe` the same tests run the **packaged** app with git taken off its PATH, so its bundled MinGit has to do the fetching (passed 2026-12-29).
 - After the first real try (2026-12-30): screen tests for decisions 13-15 (nothing chosen, a click moves on, Back keeps the choice, Review locked until all are handled, the lead's own "(Recommended)" not shown twice, the next batch starts at its first question, Stop here, the theme switch) and a session test for stopping; the end-to-end test follows the new flow.
 - 33 Vitest tests in all, plus the 2 end-to-end tests.
-- **Not tried yet:** the self-update of an installed app (installing 0.2.0, publishing a newer build on the host, updating and restarting), and the real try by Puya and Adrian on the PuyaCraft host.
+- **Real use (2026-12-30):** Puya installed 0.2.0 from the PuyaCraft host's download page, joined as owner and answered questions; the app updated itself over the host to 0.2.1 and 0.2.2. Puya confirmed it Done.
 
 ## Implementation notes
 - **Folders:** `src/core/` the client core carried over from the terminal client (`connection`, `config`, `session`, `workspace`, `allowlist`) plus `drafts.ts` (pure draft helpers, shared with the window), `requires.ts` (finds java/node/python/dotnet and reads their versions; java checks `JAVA_HOME` first and reads `1.8` as 8) and `invite.ts` (the invite message and parsing it back); `src/main/` the Electron main process (`index.ts`: window, tray, taskbar flash, auto-updater, the IPC handlers; `service.ts`: `ClientService`, which owns the `Session` and the settings in `<config>/app-settings.json`); `src/preload/` the bridge; `src/shared/api.ts` the bridge's types and the list of allowed calls; `src/renderer/` the React window (`App.tsx` shell, sidebar, banners, status bar; `screens/` Questions, Commands, Changes, Messages, Owner, Setup, Settings).
