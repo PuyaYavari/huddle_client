@@ -13,7 +13,7 @@ import {
 } from "@huddle/protocol";
 import { WebSocket } from "ws";
 
-export const CLIENT_VERSION = "0.3.1";
+export const CLIENT_VERSION = "0.3.2";
 
 export type Auth = { token: string } | { code: string };
 type Welcome = Extract<HostMessage, { type: "welcome" }>;

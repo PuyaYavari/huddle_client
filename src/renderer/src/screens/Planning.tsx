@@ -28,14 +28,26 @@ function move(items: FeatureView[], from: number, to: number) {
   void api().reorderPlan(keys);
 }
 
-/** The plan, by name only: features of one group sit together under the group's label. */
+/** The plan, by name only: features of one group sit together under the group's label. The owner
+ *  drags a feature by its grip; a line shows where it will land. */
 function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionState; isOwner: boolean; selected: string | null; onSelect: (key: string) => void; unreadOf: (key: string) => number }) {
   const [drag, setDrag] = useState<number | null>(null);
+  const [drop, setDrop] = useState<number | null>(null); // the gap the feature would land in: 0 = before the first
   const items = planItems(s);
   if (!s.overview) return <p className="muted small">No plan yet.</p>;
   if (!items.length) return <p className="muted small">No plan order yet.</p>;
+  const end = () => {
+    setDrag(null);
+    setDrop(null);
+  };
+  const land = () => {
+    if (drag !== null && drop !== null) move(items, drag, drop > drag ? drop - 1 : drop);
+    end();
+  };
+  // A gap next to the dragged feature changes nothing, so it shows no line.
+  const shows = (gap: number) => drag !== null && drop === gap && gap !== drag && gap !== drag + 1;
   return (
-    <ol className={`order ${s.highlight.includes("order") ? "highlight" : ""}`} aria-label="Plan order">
+    <ol className={`order ${s.highlight.includes("order") ? "highlight" : ""} ${drag !== null ? "dragging-list" : ""}`} aria-label="Plan order">
       {items.map((f, i) => {
         const startsGroup = !!f.group && items[i - 1]?.group !== f.group;
         const unread = unreadOf(f.key);
@@ -48,15 +60,38 @@ function OrderList({ s, isOwner, selected, onSelect, unreadOf }: { s: SessionSta
             )}
             <li
               draggable={isOwner}
-              onDragStart={() => setDrag(i)}
-              onDragOver={(e) => isOwner && e.preventDefault()}
-              onDrop={() => {
-                if (drag !== null) move(items, drag, i);
-                setDrag(null);
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData("text/plain", f.key);
+                setDrag(i);
               }}
-              className={[f.group ? "in-group" : "", drag === i ? "dragging" : "", s.highlight.includes(f.key) ? "highlight" : "", selected === f.key ? "selected" : ""].join(" ")}
+              onDragOver={(e) => {
+                if (!isOwner || drag === null) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "move";
+                const r = e.currentTarget.getBoundingClientRect();
+                setDrop(e.clientY < r.top + r.height / 2 ? i : i + 1);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                land();
+              }}
+              onDragEnd={end}
+              className={[
+                f.group ? "in-group" : "",
+                drag === i ? "dragging" : "",
+                shows(i) ? "drop-before" : "",
+                shows(i + 1) && i === items.length - 1 ? "drop-after" : "",
+                s.highlight.includes(f.key) ? "highlight" : "",
+                selected === f.key ? "selected" : "",
+              ].join(" ")}
             >
               <button className="item" aria-current={selected === f.key ? "true" : undefined} title={f.group ? `${f.name} (${f.group})` : f.name} onClick={() => onSelect(f.key)}>
+                {isOwner && (
+                  <span className="grip" aria-hidden title="Drag to reorder">
+                    ⠿
+                  </span>
+                )}
                 <span className="grow">{f.name}</span>
                 {f.level === "plan" && <span className="muted small">plan</span>}
                 {unread ? <span className="badge">{unread}</span> : null}
@@ -181,13 +216,14 @@ function ProposalCard({ p }: { p: Proposal }) {
 
 function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boolean }) {
   const [text, setText] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const items = [...open.messages.map((m) => ({ at: m.at, kind: "m" as const, m })), ...open.proposals.map((p) => ({ at: p.createdAt, kind: "p" as const, p }))].sort((a, b) => a.at.localeCompare(b.at));
   const last = open.messages.at(-1);
-  // Braces matter: newer Chromium returns a Promise from scrollIntoView, which React would take for a cleanup.
+  // Scrolls only the discussion, never the page. (Braces matter in effects: newer Chromium returns a
+  // Promise from scrollIntoView, which React would take for a cleanup.)
   useEffect(() => {
-    end.current?.scrollIntoView({ block: "end" });
-  }, [items.length]);
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
+  }, [items.length, open.topic.id]);
   return (
     <div className="conversation">
       {open.topic.why && (
@@ -195,7 +231,7 @@ function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boo
           The lead started this topic: {open.topic.why}
         </p>
       )}
-      <div className="messages">
+      <div className="messages" ref={list}>
         {items.length === 0 && <p className="muted">Nothing yet. Write to the lead below.</p>}
         {items.map((it) =>
           it.kind === "m" ? (
@@ -210,7 +246,6 @@ function Conversation({ open, leadWorking }: { open: TopicFull; leadWorking: boo
           ),
         )}
         {last?.from === "owner" && <p className="muted small waiting">{leadWorking ? "The lead is working on something else; it answers this next." : "Waiting for the lead…"}</p>}
-        <div ref={end} />
       </div>
       <div className="compose">
         <textarea placeholder="Write to the lead…" value={text} onChange={(e) => setText(e.target.value)} />
@@ -306,9 +341,9 @@ export function Planning({ s }: { s: SessionState }) {
 
   return (
     <div className="planning">
-      <div className="card order-pane">
+      <div className="plan-left">
         {isOwner && (
-          <>
+          <div className="card topics-card">
             <h2>Topics</h2>
             <ul className="order topics" aria-label="Topics">
               {general.map((t) => (
@@ -331,11 +366,15 @@ export function Planning({ s }: { s: SessionState }) {
                 </button>
               </li>
             </ul>
-          </>
+          </div>
         )}
-        <h2>Plan order</h2>
-        <p className="muted small">{isOwner ? "Drag to reorder; click a feature to discuss it." : "Click a feature to see it. The owner discusses the plan with the lead."}</p>
-        <OrderList s={s} isOwner={isOwner} selected={feature?.key ?? null} onSelect={selectFeature} unreadOf={unreadOf} />
+        <div className="card plan-card">
+          <h2>Plan order</h2>
+          <p className="muted small">{isOwner ? "Drag a feature by its ⠿ grip to reorder; click it to discuss it." : "Click a feature to see it. The owner discusses the plan with the lead."}</p>
+          <div className="plan-scroll">
+            <OrderList s={s} isOwner={isOwner} selected={feature?.key ?? null} onSelect={selectFeature} unreadOf={unreadOf} />
+          </div>
+        </div>
       </div>
       <div className="topic-pane">
         {sel?.kind === "new" && (
@@ -360,7 +399,9 @@ export function Planning({ s }: { s: SessionState }) {
         {sel?.kind === "history" && (
           <>
             <h2>History</h2>
-            <HistoryView />
+            <div className="pane-scroll">
+              <HistoryView />
+            </div>
           </>
         )}
         {sel?.kind === "feature" &&

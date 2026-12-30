@@ -267,6 +267,26 @@ test("the owner: invites and developers", async () => {
     await shot(page, "puya-04b-planning-feature");
     await page.getByRole("button", { name: "Move Languages up" }).click();
     await expect.poll(() => planning.overview().order).toEqual(["plan/languages", "product/0003"]);
+    // A long discussion scrolls by itself; the list and the message box stay on screen, the page never moves.
+    await page.getByRole("list", { name: "Topics" }).getByRole("button", { name: "Feature order" }).click();
+    for (let i = 1; i <= 25; i++) planning.leadReply(topicId, `Point ${i}: more about the order.\n- one\n- two`);
+    await expect(page.getByText("Point 25: more about the order.")).toBeInViewport();
+    await expect(page.getByPlaceholder("Write to the lead…")).toBeInViewport();
+    await expect(page.getByRole("list", { name: "Plan order" })).toBeInViewport();
+    expect(await page.locator("main.content").evaluate((m) => m.scrollTop)).toBe(0);
+    expect(await page.locator(".conversation .messages").evaluate((m) => m.scrollHeight > m.clientHeight && m.scrollTop > 0)).toBe(true);
+    await shot(page, "puya-04c-planning-long");
+    // Dragging shows where the feature lands (decision 9).
+    const rows = page.getByRole("list", { name: "Plan order" }).locator("li[draggable]");
+    const from = await rows.filter({ hasText: "Villager AI: mind" }).boundingBox();
+    const to = await rows.filter({ hasText: "Languages" }).boundingBox();
+    await page.mouse.move(from!.x + 20, from!.y + from!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to!.x + 20, to!.y + 4, { steps: 8 });
+    await expect(page.locator(".order li.drop-before")).toHaveCount(1);
+    await shot(page, "puya-04d-planning-drag");
+    await page.mouse.up();
+    await expect.poll(() => planning.overview().order).toEqual(["product/0003", "plan/languages"]);
     await expect.poll(() => toLead.some((t) => t.includes("dragged the plan into a new order"))).toBe(true);
 
     // Open questions by feature (product 0003 decision 10).

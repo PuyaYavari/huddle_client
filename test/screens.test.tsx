@@ -518,6 +518,30 @@ describe("planning (client 0005 decisions 1, 3-5, 7, 8)", () => {
     expect(t.last("planning.open")).toMatchObject({ subject: "Release in spring?" });
   });
 
+  it("drags a feature by its grip, with a line where it will land", async () => {
+    const { s, t } = planningHost("owner");
+    await act(async () => {
+      s.welcomed(welcome("owner"));
+      await tick(20);
+    });
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Planning" }));
+    await act(() => tick(20));
+    const order = screen.getByRole("list", { name: "Plan order" });
+    const [villager, languages] = within(order).getAllByRole("listitem");
+    const dataTransfer = { setData: () => {}, effectAllowed: "", dropEffect: "" };
+    expect(villager!.getAttribute("draggable")).toBe("true");
+    expect(villager!.querySelector(".grip")).toBeTruthy();
+    fireEvent.dragStart(villager!, { dataTransfer });
+    expect(villager!.className).toContain("dragging");
+    fireEvent.dragOver(languages!, { dataTransfer, clientY: 10 }); // the lower half (jsdom has no sizes): after Languages
+    expect(languages!.className).toContain("drop-after");
+    fireEvent.drop(languages!, { dataTransfer });
+    await act(() => tick(10));
+    expect(t.last("plan.reorder")).toMatchObject({ keys: ["plan/languages", "product/0003"] });
+    expect(order.querySelector(".dragging, .drop-before, .drop-after")).toBeNull();
+  });
+
   it("shows developers only the order, read-only", async () => {
     const { s } = planningHost("developer");
     await s.refreshOverview();

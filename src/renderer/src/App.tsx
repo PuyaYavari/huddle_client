@@ -65,7 +65,7 @@ function Shell({ snap }: { snap: Snapshot }) {
           </button>
         ))}
       </nav>
-      <main className="content">
+      <main className={`content ${section === "planning" ? "fill" : ""}`}>
         {section === "questions" && <Questions s={s} />}
         {section === "commands" && <Commands s={s} />}
         {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
