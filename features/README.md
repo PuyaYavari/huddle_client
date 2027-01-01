@@ -8,6 +8,6 @@ One folder per feature, numbered in the order the features were started, like a 
 | 0002 | [Question UI](0002-question-ui/README.md) | Done | 2026-12-29 | The terminal UI for batches. |
 | 0003 | [Command runner](0003-command-runner/README.md) | Done | 2026-12-29 | Running the host’s commands with the developer’s approval. |
 | 0004 | [Desktop app](0004-desktop-app/README.md) | Done | 2026-12-29 | The Electron app replacing the terminal client. |
-| 0005 | [Progress and planning](0005-progress-and-planning/README.md) | In progress (Puya) | 2026-12-30 | Progress and Planning sections; the owner’s open questions by feature. |
+| 0005 | [Progress and planning](0005-progress-and-planning/README.md) | Done | 2026-12-30 | Progress and Planning sections; the owner’s open questions by feature. |
 
 Product-wide decisions: `../../CLAUDE.md`. Product features: `../../features/`.
