@@ -77,3 +77,4 @@ No database. On the phone: the sign-in, the passkey's id and drafts per project 
 | [afe0c1d](https://github.com/PuyaYavari/huddle_host/commit/afe0c1d8803bc50758960c4e439bdcf5528161ee) (host) | 2027-01-01 | | PC-waiting counts to the hub; status refresh on question changes |
 | [4f1d5b4](https://github.com/PuyaYavari/huddle_client/commit/4f1d5b4551d6707b8c4a9b7f26e79ff682d7c5b9) | 2027-01-01 | 0.5.1 | Phone fixes after trying it: lock keeps the page, Unlock, theme, Planning panes, stacked tables |
 | [7795643](https://github.com/PuyaYavari/huddle_client/commit/7795643b9dfd7f32a38ef98b84cd10a4419cf70b) | 2027-01-01 | | Devices one per line; plan labels on one line |
+| [404ea81](https://github.com/PuyaYavari/huddle_client/commit/404ea810dab39216cb020c6e3f329ac08db8ff18) | 2027-01-01 | 0.5.2 | Says when the hub can't be reached (Tailscale) |
