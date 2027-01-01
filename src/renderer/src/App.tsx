@@ -7,7 +7,7 @@
 // behind a menu drawer, without Commands and Changes (they need the PC), with the lock before
 // anything shows and "Waiting for your PC" on top of Questions.
 import { useEffect, useState } from "react";
-import type { Snapshot } from "../../shared/api";
+import type { HubState, Snapshot } from "../../shared/api";
 import { api, useSnapshot } from "./api";
 import { Changes } from "./screens/Changes";
 import { InUseElsewhere, PcWaitedBanner, WaitingForPcCard } from "./screens/Devices";
@@ -53,6 +53,8 @@ export function App() {
       );
     return <PhoneGate snap={snap} />;
   }
+  // The phone before the hub answers (client 0007): connecting, or why it can't (often Tailscale).
+  if (snap.phone && snap.hub && !snap.hub.person && (snap.hub.connection === "connecting" || snap.hub.connection === "offline")) return <PhoneConnecting hub={snap.hub} />;
   if (snap.mustUpdate || snap.session?.update.required) return <UpdateRequired snap={snap} />;
   if (snap.hub?.elsewhere) return <InUseElsewhere snap={snap} />;
   if (snap.phase === "setup") return <Setup snap={snap} />;
@@ -139,6 +141,11 @@ function Shell({ snap }: { snap: Snapshot }) {
       <div className="banners">
         {s && <Banners snap={snap} go={go} />}
         {!phone && s && <PcWaitedBanner items={pcWaiting} go={go} />}
+        {phone && hub.connection === "offline" && (
+          <div className="banner" role="status">
+            <div className="grow">{unreachable(hub)}</div>
+          </div>
+        )}
         {phone && snap.phone?.notifications === "default" && (
           // Right after pairing (client 0007 decision 7): browsers ask only after a tap, so a banner until answered.
           <div className="banner info">
@@ -228,6 +235,34 @@ function PhoneGate({ snap, overlay = false }: { snap: Snapshot; overlay?: boolea
         </>
       )}
       {p.error && <div className="error">{p.error}</div>}
+    </div>
+  );
+}
+
+/** Why the phone can't reach the hub, in words: most often Tailscale isn't connected on it (yet). */
+function unreachable(hub: HubState): string {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return "This phone is offline.";
+  const host = hub.address.replace(/^wss?:\/\/|\/ws$/g, "");
+  return `Can't reach the hub at ${host}. Check that Tailscale is connected on this phone; Huddle keeps trying${hub.retryInMs ? ` (again in ${Math.round(hub.retryInMs / 1000)} s)` : ""}.`;
+}
+
+function PhoneConnecting({ hub }: { hub: HubState }) {
+  return (
+    <div className="phone-gate">
+      <h1>Huddle</h1>
+      {hub.connection === "offline" ? (
+        <>
+          <p role="status">{unreachable(hub)}</p>
+          <button className="primary unlock" onClick={() => location.reload()}>
+            Try now
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="muted">Connecting to the hub…</p>
+          <div className="progress-line" aria-label="Connecting" />
+        </>
+      )}
     </div>
   );
 }

@@ -138,7 +138,11 @@ export class MobileService implements HuddleApi {
       return this.changed();
     }
     this.phone = { ...this.phone, lock: "open", error: null };
-    if (!this.hub) this.connectHub({ token: this.config.token });
+    if (!this.hub) {
+      // A hub state from the start, so a failed connection shows "Can't reach the hub", not the PC's setup.
+      if (!this.hubState) this.hubState = this.emptyHubState();
+      this.connectHub({ token: this.config.token });
+    }
     this.changed();
   }
 

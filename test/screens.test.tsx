@@ -840,6 +840,19 @@ describe("the PC and the phone (client 0007)", () => {
     expect(calls.some((c) => c.name === "unlock")).toBe(true);
   });
 
+  it("on the phone: says why it can't reach the hub (Tailscale), before and after signing in", async () => {
+    const phone = { lock: "open" as const, error: null, notifications: "granted" as const, installed: true, open: null };
+    const before = hubApi({ platform: "phone", phone, hub: { ...hubState(), person: null, connection: "offline", retryInMs: 4000, address: "wss://pc.tail.ts.net/ws" } });
+    await show(before.api);
+    expect(screen.getByRole("status").textContent).toBe("Can't reach the hub at pc.tail.ts.net. Check that Tailscale is connected on this phone; Huddle keeps trying (again in 4 s).");
+    expect(screen.getByRole("button", { name: "Try now" })).toBeTruthy();
+    cleanup();
+    const after = hubApi({ platform: "phone", phone, hub: { ...hubState(), connection: "offline", address: "wss://pc.tail.ts.net/ws" } });
+    await show(after.api);
+    expect(screen.getByRole("status").textContent).toContain("Check that Tailscale is connected on this phone");
+    expect(screen.getByRole("heading", { name: "Your projects" })).toBeTruthy(); // the app stays, with the banner
+  });
+
   it("on the phone: the lock covers the open app, which keeps its page", async () => {
     const { s } = connected("owner");
     const phone = { lock: "open" as const, error: null, notifications: "granted" as const, installed: true, open: null };

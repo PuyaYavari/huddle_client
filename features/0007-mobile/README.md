@@ -63,6 +63,9 @@ Puya used the published app on their Galaxy S23; every screen was then checked o
 - **Owner and Hub tables** become stacked rows on the phone, each cell's label above it where the header was (open questions, users, access), the date, kind and person on one small line (activity, build jobs); tabs scroll sideways instead of wrapping; the page no longer scrolls sideways; the page title isn't repeated under the top bar. A person's devices in Hub > Users are one per line (they ran together, on the PC too), and the plan order's "plan" label stays on one line.
 - Tests: screens (the lock over the open app keeping Messages; Planning's panes and ▲ ▼), the phone e2e (Dark applies and is kept, and reopening returns to the same page). 65 unit and 5 phone end-to-end tests pass.
 
+### When the hub can't be reached (2027-01-01, app 0.5.2)
+Seen on Puya's phone: after it woke, the hub's name didn't resolve for minutes (Tailscale on the phone wasn't connected yet), and the app only kept retrying. Opening the app in that state even showed the PC's "join a hub" setup, as the phone had no hub state before the hub's first answer. Now the phone starts with a hub state: "Connecting to the hub…", then, after a failed try, "Can't reach the hub at <name>. Check that Tailscale is connected on this phone; Huddle keeps trying (again in N s)" with **Try now** (a reload), or "This phone is offline" when the browser knows it is. When the connection drops while the app is open, the same words show as a banner over the app. (A browser's WebSocket doesn't say why it failed, so the words name the usual cause rather than a detected one.) Shipped with the device-list and "plan" label fix. Test: the screen before and after signing in.
+
 ## Database
 No database. On the phone: the sign-in, the passkey's id and drafts per project in the browser's storage (IndexedDB); on the PC the config gains nothing (the phone is listed from the hub).
 
