@@ -37,3 +37,4 @@ None left.
 | Commit | Date | Release | What |
 |---|---|---|---|
 | [fba530c](https://github.com/PuyaYavari/huddle_client/commit/fba530c02e42490d60c2041f0a7bd60bf296914b) | 2027-01-01 | | Status line, agents panel, Building in Progress and on cards, notices; app 0.6.0 |
+| [db26837](https://github.com/PuyaYavari/huddle_client/commit/db268376b960bdecab57e3923be5564bc64818ff) | 2027-01-01 | | Build jobs open to their output and say why they failed; app 0.6.1 |
