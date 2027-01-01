@@ -20,16 +20,16 @@ The phone's app: a web app served by the hub, built from the same React componen
 - **Updates:** the phone loads the new version on its next open (decision 18); app 0.5.0 carries the mobile build (decision 22).
 - **Testing** (decision 21): Playwright in a phone-sized Chromium against a real hub (pairing, the lock with a virtual authenticator, batches, waiting for the PC, switching devices, the Hub section); trying it on Puya's Android phone before Done.
 
-## Open questions
-- How the shared code is split (what the browser build can't use: Electron IPC, the file system, git) and where drafts are kept on the phone.
-- The phone's screens in detail, and what the drawer shows.
-- The lock's screen and what happens when the fingerprint fails or isn't set up.
-- Asking for notification permission, and what tapping a notification opens.
-- The PC side: the "Add a phone" screen, the phone listed and revocable, the "in use on your phone" screen and the banner.
-
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+
+## Open questions
+- How the shared code is split (what the browser build can't use: Electron IPC, the file system, git) and where drafts are kept on the phone.
+- The phone's screens in detail, and what the drawer shows.
+- The lock's screen and what happens when the fingerprint fails or isn't set up. (Hub 0002 decision 3: the lock is checked only on the phone; the hub never sees the passkey.)
+- Asking for notification permission, and what tapping a notification opens.
+- The PC side: the "Add a phone" screen, the phone listed and revocable, the "in use on your phone" screen and the banner.
 
 ## Commits
 | Commit | Date | Release | What |
