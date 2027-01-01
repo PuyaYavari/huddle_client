@@ -49,9 +49,19 @@ None.
 - **The lock after the background:** "each time the app opens" is taken as each time it comes back after 10 s or more in the background (a quick look at the notification shade doesn't lock it). The connections are made again then too, as a phone's sockets die quietly while it sleeps.
 - **Notification permission right after pairing** is a banner with a button, not a prompt by itself: browsers show the permission prompt only after a tap.
 - **Drafts in IndexedDB** go through a browser version of `node:fs` instead of a new storage interface in the core: the core stays as it is on the PC.
-- **No theme choice on the phone:** it follows the phone's light or dark setting (the styles follow the system's setting only).
 - **The phone e2e runs in Edge** (`channel: "msedge"`), the Chromium every Windows machine has, instead of Playwright's own Chromium (no download on Puya's full C: drive).
 - **What waits for the PC on the in-use screen** comes from a small hub endpoint polled every 20 s (the PC has no connection then); not in the documents.
+
+### After trying it on the phone (2027-01-01, app 0.5.1)
+Puya used the published app on their Galaxy S23; every screen was then checked over wireless debugging (Chrome DevTools on the phone's page) and fixed:
+- **The lock kept the page:** coming back locked the app and, after the fingerprint, opened Questions whatever page was open. The lock now covers the app instead of replacing it (the app under it is `inert` and hidden from screen readers), and the phone remembers the chosen section (`sessionStorage`), so a reload or reconnect returns to it too. Pull-to-refresh is off (`overscroll-behavior`): it reloaded the app, which asked for the fingerprint again.
+- **Unlock sometimes did nothing:** the request started by itself on return could stay open without a prompt (the page had no focus yet), and the browser refuses a second one while one is open; the error was swallowed. Now a tap on Unlock cancels an open request and asks again (`AbortController`), a failure says so under the button, and the request on return waits 400 ms for the page's focus.
+- **The Unlock button is centred** on the lock screen, as are pairing and its messages.
+- **The theme works on the phone:** Follow the phone, Light or Dark, kept on the phone (`localStorage`, it outlives signing out) and applied as `<html data-theme>`; `styles.css` lets an explicit light or dark win over the system's setting.
+- **Planning on the phone** shows one pane at a time: the topics and the plan order, then the opened topic or feature with "‹ Topics and plan" to go back. Drag and drop doesn't work with touch, so the owner reorders with ▲ ▼ on each feature (and the ↑ ↓ of the open feature, as on the PC). Progress's Discuss opens the feature's conversation directly.
+- **Progress:** a feature's name on its own line, its status, bar and questions wrapping under it (they ran off the screen).
+- **Owner and Hub tables** become stacked rows on the phone, each cell's label above it where the header was (open questions, users, access), the date, kind and person on one small line (activity, build jobs); tabs scroll sideways instead of wrapping; the page no longer scrolls sideways; the page title isn't repeated under the top bar.
+- Tests: screens (the lock over the open app keeping Messages; Planning's panes and ▲ ▼), the phone e2e (Dark applies and is kept, and reopening returns to the same page). 65 unit and 5 phone end-to-end tests pass.
 
 ## Database
 No database. On the phone: the sign-in, the passkey's id and drafts per project in the browser's storage (IndexedDB); on the PC the config gains nothing (the phone is listed from the hub).

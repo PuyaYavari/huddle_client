@@ -19,7 +19,7 @@ export function Owner({ s }: { s: SessionState }) {
   ];
   return (
     <div>
-      <h1>Owner</h1>
+      <h1 className="page-title">Owner</h1>
       <div className="tabs">
         {tabs.map((t) => (
           <button key={t.id} className={`tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
@@ -120,10 +120,10 @@ function OpenQuestions() {
                       <div className="muted small">{q.topic}</div>
                       {q.text}
                     </td>
-                    <td>{q.state}</td>
-                    <td>{q.assignedTo ?? (q.target ? `kept for ${q.target}` : q.heldOn.length ? `held on ${q.heldOn.map((h) => `Q${h}`).join(", ")}` : "—")}</td>
-                    <td className="small">{new Date(q.waitingSince).toLocaleString()}</td>
-                    <td>
+                    <td data-label="State">{q.state}</td>
+                    <td data-label="With">{q.assignedTo ?? (q.target ? `kept for ${q.target}` : q.heldOn.length ? `held on ${q.heldOn.map((h) => `Q${h}`).join(", ")}` : "—")}</td>
+                    <td className="small" data-label="Waiting since">{new Date(q.waitingSince).toLocaleString()}</td>
+                    <td data-label="Hand on">
                       <div className="row">
                         <input type="text" style={{ width: 110 }} placeholder="name or empty" value={handTo[q.id] ?? ""} onChange={(e) => setHandTo({ ...handTo, [q.id]: e.target.value })} />
                         <button
@@ -174,11 +174,11 @@ function Activity() {
           <tbody>
             {data.entries.map((e, i) => (
               <tr key={i}>
-                <td className="small muted" style={{ whiteSpace: "nowrap" }}>
+                <td className="small muted meta" style={{ whiteSpace: "nowrap" }}>
                   {new Date(e.at).toLocaleString()}
                 </td>
-                <td>{e.kind}</td>
-                <td>{e.developer ?? ""}</td>
+                <td className="meta">{e.kind}</td>
+                <td className="meta">{e.developer ?? ""}</td>
                 <td>
                   {e.questionId ? `Q${e.questionId} ` : ""}
                   {e.text}
@@ -207,14 +207,14 @@ function Jobs() {
           <tbody>
             {data.jobs.map((j) => (
               <tr key={j.id}>
-                <td>#{j.id}</td>
+                <td className="meta">#{j.id}</td>
                 <td>{j.what}</td>
-                <td>{j.queuedBy}</td>
-                <td>
+                <td className="meta">{j.queuedBy}</td>
+                <td className="meta">
                   {j.state}
                   {j.exitCode !== null ? ` (exit ${j.exitCode})` : ""}
                 </td>
-                <td className="small muted">{new Date(j.queuedAt).toLocaleString()}</td>
+                <td className="small muted meta">{new Date(j.queuedAt).toLocaleString()}</td>
                 <td>
                   {(j.state === "waiting" || j.state === "running") && (
                     <button

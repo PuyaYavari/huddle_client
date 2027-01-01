@@ -26,10 +26,33 @@ export type Section = "questions" | "commands" | "changes" | "messages" | "progr
 
 const PROJECT_SECTIONS: Section[] = ["questions", "commands", "changes", "messages", "progress", "planning", "owner"];
 
+/** The phone remembers the section you chose, so a reload or a reconnect brings you back to it. */
+const SAVED_SECTION = "huddle.section";
+const savedSection = (): Section | null => {
+  try {
+    return sessionStorage.getItem(SAVED_SECTION) as Section | null;
+  } catch {
+    return null;
+  }
+};
+
 export function App() {
   const snap = useSnapshot();
   if (!snap) return <div className="empty">Starting…</div>;
-  if (snap.phone && snap.phone.lock !== "open") return <PhoneGate snap={snap} />;
+  // The lock on a phone that was open covers the app without closing it, so the page you were on
+  // is still there after the fingerprint (client 0007 decision 6).
+  if (snap.phone && snap.phone.lock !== "open") {
+    if (snap.phone.lock === "locked" && snap.hub && snap.phase !== "setup")
+      return (
+        <>
+          <div className="locked-app" aria-hidden inert>
+            <Shell snap={snap} />
+          </div>
+          <PhoneGate snap={snap} overlay />
+        </>
+      );
+    return <PhoneGate snap={snap} />;
+  }
   if (snap.mustUpdate || snap.session?.update.required) return <UpdateRequired snap={snap} />;
   if (snap.hub?.elsewhere) return <InUseElsewhere snap={snap} />;
   if (snap.phase === "setup") return <Setup snap={snap} />;
@@ -40,22 +63,38 @@ export function App() {
 function Shell({ snap }: { snap: Snapshot }) {
   const hub = snap.hub!;
   const s = snap.session;
-  const [section, setSection] = useState<Section>(s ? "questions" : "projects");
+  const phone = snap.platform === "phone";
+  const [section, setSection] = useState<Section>(() => {
+    const saved = phone ? savedSection() : null;
+    if (saved && (s || !PROJECT_SECTIONS.includes(saved))) return saved;
+    return s ? "questions" : "projects";
+  });
+  // Progress's "Discuss" opens the feature's conversation itself, not the Planning list (phone).
+  const [planDetail, setPlanDetail] = useState(false);
   const asking = s?.commands.filter((c) => c.phase === "asking") ?? [];
   const running = s?.commands.some((c) => c.phase === "preparing" || c.phase === "running" || c.phase === "sending") ?? false;
   const isOwner = s?.me?.role === "owner";
   const hubOwner = hub.person?.hubOwner === true;
-  const phone = snap.platform === "phone";
   const [drawer, setDrawer] = useState(false);
   const go = (to: Section) => {
     setSection(to);
     setDrawer(false);
+    setPlanDetail(false);
+    if (phone)
+      try {
+        sessionStorage.setItem(SAVED_SECTION, to);
+      } catch {
+        /* private mode: nothing to remember */
+      }
   };
 
   // Opening or closing a project moves to its first section or back to the picker.
   useEffect(() => {
     if (snap.phase === "picker" && PROJECT_SECTIONS.includes(section)) setSection("projects");
-    if (snap.phase === "client" && section === "projects") setSection("questions");
+    if (snap.phase === "client" && section === "projects") {
+      const saved = phone ? savedSection() : null;
+      setSection(saved && PROJECT_SECTIONS.includes(saved) && (saved !== "owner" || isOwner) ? saved : "questions");
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snap.phase, hub.current]);
 
@@ -143,11 +182,12 @@ function Shell({ snap }: { snap: Snapshot }) {
                 s={s}
                 discuss={(key) => {
                   setSection("planning");
+                  setPlanDetail(true);
                   void api().startTopic({ feature: key });
                 }}
               />
             )}
-            {section === "planning" && <Planning s={s} />}
+            {section === "planning" && <Planning s={s} phone={phone} startInDetail={planDetail} />}
             {section === "owner" && isOwner && <Owner s={s} />}
           </>
         )}
@@ -158,19 +198,17 @@ function Shell({ snap }: { snap: Snapshot }) {
 }
 
 /** The phone before anything shows (client 0007 decisions 3, 6): the fingerprint, pairing, or how to pair. */
-function PhoneGate({ snap }: { snap: Snapshot }) {
+function PhoneGate({ snap, overlay = false }: { snap: Snapshot; overlay?: boolean }) {
   const p = snap.phone!;
   return (
-    <div className="setup phone-gate">
+    <div className={`phone-gate ${overlay ? "overlay" : ""}`}>
       <h1>Huddle</h1>
       {p.lock === "locked" && (
         <>
           <p className="muted">Unlock with your fingerprint or screen lock.</p>
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="primary" onClick={() => void api().unlock?.()}>
-              Unlock
-            </button>
-          </div>
+          <button className="primary unlock" onClick={() => void api().unlock?.()}>
+            Unlock
+          </button>
         </>
       )}
       {p.lock === "pairing" && (

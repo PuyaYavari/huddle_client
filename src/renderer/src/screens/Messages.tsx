@@ -19,7 +19,7 @@ export function Messages({ s }: { s: SessionState }) {
   };
   return (
     <div className="stack" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <h1>Messages</h1>
+      <h1 className="page-title">Messages</h1>
       <p className="muted">Anything for the lead: a separate question, something it should know, a doubt about the plan.</p>
       <div className="chat" style={{ flex: 1 }}>
         {s.history.length === 0 && <div className="empty">No messages yet.</div>}

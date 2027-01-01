@@ -41,12 +41,15 @@ function OrderList({
   selected,
   onSelect,
   unreadOf,
+  phone = false,
 }: {
   s: SessionState;
   isOwner: boolean;
   selected: string | null;
   onSelect: (key: string) => void;
   unreadOf: (key: string) => number;
+  /** Touch has no drag and drop: ▲ ▼ buttons instead of the grip. */
+  phone?: boolean;
 }) {
   const [drag, setDrag] = useState<number | null>(null);
   const [drop, setDrop] = useState<number | null>(null); // the gap the feature would land in: 0 = before the first
@@ -75,7 +78,7 @@ function OrderList({
         return (
           <li
             key={f.key}
-            draggable={isOwner}
+            draggable={isOwner && !phone}
             onDragStart={(e) => {
               e.dataTransfer.effectAllowed = "move";
               e.dataTransfer.setData("text/plain", f.key);
@@ -107,7 +110,7 @@ function OrderList({
               title={f.group ? `${f.name} (${f.group})` : f.name}
               onClick={() => onSelect(f.key)}
             >
-              {isOwner && (
+              {isOwner && !phone && (
                 <span className="grip" aria-hidden title="Drag to reorder">
                   ⠿
                 </span>
@@ -119,6 +122,24 @@ function OrderList({
               {f.level === "plan" && <span className="muted small">plan</span>}
               {unread ? <span className="badge">{unread}</span> : null}
             </button>
+            {isOwner && phone && (
+              <span className="move">
+                <button
+                  aria-label={`Move ${f.name} up`}
+                  disabled={i === 0}
+                  onClick={() => move(items, i, i - 1)}
+                >
+                  ▲
+                </button>
+                <button
+                  aria-label={`Move ${f.name} down`}
+                  disabled={i === items.length - 1}
+                  onClick={() => move(items, i, i + 1)}
+                >
+                  ▼
+                </button>
+              </span>
+            )}
           </li>
         );
       })}
@@ -412,10 +433,24 @@ function HistoryView() {
   );
 }
 
-export function Planning({ s }: { s: SessionState }) {
+export function Planning({
+  s,
+  phone = false,
+  startInDetail = false,
+}: {
+  s: SessionState;
+  phone?: boolean;
+  startInDetail?: boolean;
+}) {
   const isOwner = s.me?.role === "owner";
   const p = s.planning;
   const [pick, setPick] = useState<Selected>(null);
+  // On a phone one pane shows at a time: the topics and the plan, or the one thing opened from them.
+  const [pane, setPane] = useState<"list" | "detail">(
+    startInDetail ? "detail" : "list",
+  );
+  const showList = !phone || pane === "list";
+  const showDetail = !phone || pane === "detail";
   const [subject, setSubject] = useState("");
 
   useEffect(() => {
@@ -441,10 +476,12 @@ export function Planning({ s }: { s: SessionState }) {
         : pick;
   const selectFeature = (key: string) => {
     setPick({ kind: "feature", key });
+    setPane("detail");
     if (isOwner) void api().startTopic({ feature: key });
   };
   const selectTopic = (id: number) => {
     setPick({ kind: "topic", id });
+    setPane("detail");
     void api().openTopic(id);
   };
   const unreadOf = (key: string) => {
@@ -458,139 +495,161 @@ export function Planning({ s }: { s: SessionState }) {
   const general = p.topics.filter((t) => !t.feature);
 
   return (
-    <div className="planning">
-      <div className="plan-left">
-        {isOwner && (
-          <div className="card topics-card">
-            <h2>Topics</h2>
-            <ul className="order topics" aria-label="Topics">
-              {general.map((t) => (
-                <li
-                  key={t.id}
-                  className={
-                    sel?.kind === "topic" && sel.id === t.id ? "selected" : ""
-                  }
-                >
+    <div className={`planning ${phone ? `on-phone pane-${pane}` : ""}`}>
+      {showList && (
+        <div className="plan-left">
+          {isOwner && (
+            <div className="card topics-card">
+              <h2>Topics</h2>
+              <ul className="order topics" aria-label="Topics">
+                {general.map((t) => (
+                  <li
+                    key={t.id}
+                    className={
+                      sel?.kind === "topic" && sel.id === t.id ? "selected" : ""
+                    }
+                  >
+                    <button
+                      className="item"
+                      aria-current={
+                        sel?.kind === "topic" && sel.id === t.id
+                          ? "true"
+                          : undefined
+                      }
+                      onClick={() => selectTopic(t.id)}
+                    >
+                      <span className="grow">{t.subject}</span>
+                      {t.startedBy === "lead" && (
+                        <span className="muted small">lead</span>
+                      )}
+                      {p.unread[t.id] ? (
+                        <span className="badge">{p.unread[t.id]}</span>
+                      ) : null}
+                    </button>
+                  </li>
+                ))}
+                <li className={sel?.kind === "history" ? "selected" : ""}>
                   <button
                     className="item"
-                    aria-current={
-                      sel?.kind === "topic" && sel.id === t.id
-                        ? "true"
-                        : undefined
-                    }
-                    onClick={() => selectTopic(t.id)}
+                    onClick={() => {
+                      setPick({ kind: "history" });
+                      setPane("detail");
+                    }}
                   >
-                    <span className="grow">{t.subject}</span>
-                    {t.startedBy === "lead" && (
-                      <span className="muted small">lead</span>
-                    )}
-                    {p.unread[t.id] ? (
-                      <span className="badge">{p.unread[t.id]}</span>
-                    ) : null}
+                    <span className="grow">History</span>
                   </button>
                 </li>
-              ))}
-              <li className={sel?.kind === "history" ? "selected" : ""}>
-                <button
-                  className="item"
-                  onClick={() => setPick({ kind: "history" })}
-                >
-                  <span className="grow">History</span>
-                </button>
-              </li>
-              <li className={sel?.kind === "new" ? "selected" : ""}>
-                <button
-                  className="item"
-                  onClick={() => setPick({ kind: "new" })}
-                >
-                  <span className="grow">+ New topic</span>
-                </button>
-              </li>
-            </ul>
-          </div>
-        )}
-        <div className="card plan-card">
-          <h2>Plan order</h2>
-          <p className="muted small">
-            {isOwner
-              ? "Drag a feature by its ⠿ grip to reorder; click it to discuss it."
-              : "Click a feature to see it. The owner discusses the plan with the lead."}
-          </p>
-          <div className="plan-scroll">
-            <OrderList
-              s={s}
-              isOwner={isOwner}
-              selected={feature?.key ?? null}
-              onSelect={selectFeature}
-              unreadOf={unreadOf}
-            />
+                <li className={sel?.kind === "new" ? "selected" : ""}>
+                  <button
+                    className="item"
+                    onClick={() => {
+                      setPick({ kind: "new" });
+                      setPane("detail");
+                    }}
+                  >
+                    <span className="grow">+ New topic</span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          )}
+          <div className="card plan-card">
+            <h2>Plan order</h2>
+            <p className="muted small">
+              {isOwner
+                ? phone
+                  ? "Tap a feature to discuss it; ▲ ▼ move it."
+                  : "Drag a feature by its ⠿ grip to reorder; click it to discuss it."
+                : phone
+                  ? "Tap a feature to see it. The owner discusses the plan with the lead."
+                  : "Click a feature to see it. The owner discusses the plan with the lead."}
+            </p>
+            <div className="plan-scroll">
+              <OrderList
+                s={s}
+                isOwner={isOwner}
+                selected={feature?.key ?? null}
+                onSelect={selectFeature}
+                unreadOf={unreadOf}
+                phone={phone}
+              />
+            </div>
           </div>
         </div>
-      </div>
-      <div className="topic-pane">
-        {sel?.kind === "new" && (
-          <div className="card stack">
-            <h2>New topic</h2>
-            <input
-              type="text"
-              placeholder="Subject, e.g. Release in spring?"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-            />
-            <div className="row">
-              <button
-                className="primary"
-                disabled={!subject.trim()}
-                onClick={() => {
-                  void api().startTopic({ subject: subject.trim() });
-                  setSubject("");
-                  setPick(null);
-                }}
-              >
-                Start
-              </button>
+      )}
+      {showDetail && (
+        <div className="topic-pane">
+          {phone && (
+            <button className="link back" onClick={() => setPane("list")}>
+              ‹ Topics and plan
+            </button>
+          )}
+          {sel?.kind === "new" && (
+            <div className="card stack">
+              <h2>New topic</h2>
+              <input
+                type="text"
+                placeholder="Subject, e.g. Release in spring?"
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+              />
+              <div className="row">
+                <button
+                  className="primary"
+                  disabled={!subject.trim()}
+                  onClick={() => {
+                    void api().startTopic({ subject: subject.trim() });
+                    setSubject("");
+                    setPick(null);
+                  }}
+                >
+                  Start
+                </button>
+              </div>
             </div>
-          </div>
-        )}
-        {sel?.kind === "history" && (
-          <>
-            <h2>History</h2>
-            <div className="pane-scroll">
-              <HistoryView />
-            </div>
-          </>
-        )}
-        {sel?.kind === "feature" &&
-          (feature ? (
+          )}
+          {sel?.kind === "history" && (
             <>
-              <FeatureHeader s={s} f={feature} isOwner={isOwner} />
-              {isOwner &&
-                (p.open?.topic.feature === feature.key ? (
-                  <Conversation open={p.open} leadWorking={p.leadWorking} />
-                ) : (
-                  <p className="muted">Loading…</p>
-                ))}
+              <h2>History</h2>
+              <div className="pane-scroll">
+                <HistoryView />
+              </div>
             </>
-          ) : (
-            <p className="muted">This feature is no longer in the overview.</p>
-          ))}
-        {sel?.kind === "topic" &&
-          (p.open && p.open.topic.id === sel.id ? (
-            <>
-              <h2>{p.open.topic.subject}</h2>
-              <Conversation open={p.open} leadWorking={p.leadWorking} />
-            </>
-          ) : (
-            <p className="muted">Loading…</p>
-          ))}
-        {!sel && (
-          <p className="muted">
-            {isOwner
-              ? "Loading…"
-              : "Pick a feature on the left to see what it is about."}
-          </p>
-        )}
-      </div>
+          )}
+          {sel?.kind === "feature" &&
+            (feature ? (
+              <>
+                <FeatureHeader s={s} f={feature} isOwner={isOwner} />
+                {isOwner &&
+                  (p.open?.topic.feature === feature.key ? (
+                    <Conversation open={p.open} leadWorking={p.leadWorking} />
+                  ) : (
+                    <p className="muted">Loading…</p>
+                  ))}
+              </>
+            ) : (
+              <p className="muted">
+                This feature is no longer in the overview.
+              </p>
+            ))}
+          {sel?.kind === "topic" &&
+            (p.open && p.open.topic.id === sel.id ? (
+              <>
+                <h2>{p.open.topic.subject}</h2>
+                <Conversation open={p.open} leadWorking={p.leadWorking} />
+              </>
+            ) : (
+              <p className="muted">Loading…</p>
+            ))}
+          {!sel && (
+            <p className="muted">
+              {isOwner
+                ? "Loading…"
+                : "Pick a feature on the left to see what it is about."}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

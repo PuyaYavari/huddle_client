@@ -839,4 +839,52 @@ describe("the PC and the phone (client 0007)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
     expect(calls.some((c) => c.name === "unlock")).toBe(true);
   });
+
+  it("on the phone: the lock covers the open app, which keeps its page", async () => {
+    const { s } = connected("owner");
+    const phone = { lock: "open" as const, error: null, notifications: "granted" as const, installed: true, open: null };
+    const { api } = fakeApi(s, { platform: "phone", phone });
+    let snap = await api.snapshot();
+    const listeners = new Set<(x: Snapshot) => void>();
+    window.huddle = new Proxy(api, {
+      get: (t, name: string) =>
+        name === "snapshot" ? async () => snap : name === "onSnapshot" ? (l: (x: Snapshot) => void) => (listeners.add(l), () => listeners.delete(l)) : (t as unknown as Record<string, unknown>)[name],
+    });
+    render(<App />);
+    await act(() => tick(10));
+    fireEvent.click(screen.getByRole("button", { name: "Messages" }));
+    expect(screen.getByRole("heading", { name: "Messages", hidden: true })).toBeTruthy();
+    snap = { ...snap, phone: { ...phone, lock: "locked" } };
+    await act(async () => listeners.forEach((l) => l(snap)));
+    expect(screen.getByRole("button", { name: "Unlock" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Messages" })).toBeNull(); // under the lock, out of reach
+    snap = { ...snap, phone };
+    await act(async () => listeners.forEach((l) => l(snap)));
+    expect(screen.queryByRole("button", { name: "Unlock" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Messages", hidden: true })).toBeTruthy(); // still on Messages
+  });
+
+  it("on the phone: Planning shows the topics and plan, then one thing at a time; ▲ ▼ reorder", async () => {
+    const { s, t } = planningHost("owner");
+    await act(async () => {
+      s.welcomed(welcome("owner"));
+      await tick(20);
+    });
+    await show(fakeApi(s, { platform: "phone", phone: { lock: "open", error: null, notifications: "granted", installed: true, open: null } }).api);
+    fireEvent.click(screen.getByRole("button", { name: "Planning" }));
+    await act(() => tick(20));
+    const order = screen.getByRole("list", { name: "Plan order" });
+    const [villager] = within(order).getAllByRole("listitem");
+    expect(villager!.getAttribute("draggable")).toBe("false");
+    expect(villager!.querySelector(".grip")).toBeNull();
+    expect(screen.queryByRole("button", { name: "‹ Topics and plan" })).toBeNull();
+    fireEvent.click(within(order).getByRole("button", { name: "Move Villager AI down" }));
+    await act(() => tick(10));
+    expect(t.last("plan.reorder")).toMatchObject({ keys: ["plan/languages", "product/0003"] });
+    fireEvent.click(within(order).getAllByRole("button")[0]!);
+    await act(() => tick(20));
+    expect(screen.queryByRole("list", { name: "Plan order" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "‹ Topics and plan" }));
+    expect(screen.getByRole("list", { name: "Plan order" })).toBeTruthy();
+  });
 });

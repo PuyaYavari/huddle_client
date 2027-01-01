@@ -140,6 +140,11 @@ test("the drawer has the phone's sections, without Commands and Changes", async 
   await nav.getByRole("button", { name: /^Settings/ }).click();
   await expect(page.getByLabel("This phone")).toBeVisible();
   await shot("4-settings");
+  // The look is the phone's own: Dark applies at once and is kept.
+  await page.getByRole("radio", { name: "Dark" }).click();
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(27, 29, 33)");
 });
 
 test("asks for the fingerprint when it opens again, with no QR", async () => {
@@ -147,6 +152,9 @@ test("asks for the fingerprint when it opens again, with no QR", async () => {
   // The virtual authenticator answers at once; the lock screen may flash by.
   await expect(page.locator(".topbar-title")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole("button", { name: "Menu" })).toBeVisible();
+  // Back where it was, in the look it had.
+  await expect(page.locator(".topbar-title")).toHaveText("Settings");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });
 
 test("the PC takes over; the phone shows 'in use on your PC' and takes it back with Use here", async () => {

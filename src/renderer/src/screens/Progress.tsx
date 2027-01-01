@@ -120,7 +120,7 @@ export function Progress({ s, discuss }: { s: SessionState; discuss: (key: strin
   return (
     <div className="stack">
       <div className="spread">
-        <h1>Progress</h1>
+        <h1 className="page-title">Progress</h1>
         {isOwner && (
           <button onClick={() => void api().refreshOverview()} title="Ask the lead to read the docs again">
             Refresh

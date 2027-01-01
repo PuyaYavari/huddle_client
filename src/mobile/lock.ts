@@ -33,16 +33,29 @@ export async function createLock(name: string): Promise<string> {
   return b64(cred.rawId);
 }
 
-/** Asks for the fingerprint or screen lock; throws if it fails or is cancelled. */
+/** The request being asked, if any: the browser refuses a second one while it's open. */
+let asking: AbortController | null = null;
+
+/** Asks for the fingerprint or screen lock; throws if it fails or is cancelled. A request still
+ *  open (e.g. the one started on return from the background, whose prompt never showed) is
+ *  cancelled first, so tapping Unlock always asks again. */
 export async function unlock(id: string): Promise<void> {
-  const cred = await navigator.credentials.get({
-    publicKey: {
-      challenge: random(32),
-      rpId: location.hostname,
-      allowCredentials: [{ type: "public-key", id: unb64(id) }],
-      userVerification: "required",
-      timeout: 60_000,
-    },
-  });
-  if (!cred) throw new Error("not unlocked");
+  asking?.abort();
+  const mine = new AbortController();
+  asking = mine;
+  try {
+    const cred = await navigator.credentials.get({
+      signal: mine.signal,
+      publicKey: {
+        challenge: random(32),
+        rpId: location.hostname,
+        allowCredentials: [{ type: "public-key", id: unb64(id) }],
+        userVerification: "required",
+        timeout: 60_000,
+      },
+    });
+    if (!cred) throw new Error("not unlocked");
+  } finally {
+    if (asking === mine) asking = null;
+  }
 }

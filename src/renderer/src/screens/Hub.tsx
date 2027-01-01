@@ -34,7 +34,7 @@ export function Hub({ hub }: { hub: HubState }) {
   ];
   return (
     <div>
-      <h1>Hub</h1>
+      <h1 className="page-title">Hub</h1>
       {view?.paused && (
         <div className="notice">
           Every lead is paused until {new Date(view.paused.until).toLocaleString()}: {view.paused.reason}
@@ -301,7 +301,7 @@ function Users({ view, address }: { view: HubView; address: string }) {
                   <span className={`dot ${p.online ? "ok" : ""}`} />
                   {p.name} {p.hubOwner && <span className="pill">hub owner</span>} {p.online && <span className="muted small">online</span>}
                 </td>
-                <td className="small">
+                <td className="small" data-label="Devices">
                   {p.devices ? (
                     <DeviceList
                       personId={p.id}
@@ -315,7 +315,7 @@ function Users({ view, address }: { view: HubView; address: string }) {
                     (p.device ?? "—")
                   )}
                 </td>
-                <td className="small">{p.lastSeen ? new Date(p.lastSeen).toLocaleString() : "never"}</td>
+                <td className="small" data-label="Last seen">{p.lastSeen ? new Date(p.lastSeen).toLocaleString() : "never"}</td>
                 <td>
                   {!p.hubOwner && (
                     <div className="row">
@@ -421,9 +421,9 @@ function Access({ view }: { view: HubView }) {
         <tbody>
           {view.people.map((person) => (
             <tr key={person.id}>
-              <td>{person.name}</td>
+              <td className="person">{person.name}</td>
               {view.projects.map((p) => (
-                <td key={p.id}>
+                <td key={p.id} data-label={p.name}>
                   {person.hubOwner ? (
                     <span className="muted small">owner (hub owner)</span>
                   ) : (
@@ -476,8 +476,8 @@ function Activity() {
             <tbody>
               {entries.map((e, i) => (
                 <tr key={i}>
-                  <td className="small nowrap">{new Date(e.at).toLocaleString()}</td>
-                  <td className="small">{e.projectId ?? ""}</td>
+                  <td className="small nowrap meta">{new Date(e.at).toLocaleString()}</td>
+                  <td className="small meta">{e.projectId ?? ""}</td>
                   <td>{e.text}</td>
                 </tr>
               ))}

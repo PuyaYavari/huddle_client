@@ -39,6 +39,22 @@ const draftFile = (address: string) => `/huddle/drafts/${address.replace(/[^a-z0
 /** How long the app may be in the background before the lock is asked again (decision 6: each time it opens). */
 const RELOCK_MS = 10_000;
 
+/** The look, kept on the phone itself (it outlives signing out, unlike the sign-in). */
+const THEME_KEY = "huddle.theme";
+const loadTheme = (): Settings["theme"] => {
+  try {
+    const t = localStorage.getItem(THEME_KEY);
+    return t === "light" || t === "dark" ? t : "system";
+  } catch {
+    return "system";
+  }
+};
+/** styles.css follows the phone's setting unless <html data-theme> says light or dark. */
+const applyTheme = (theme: Settings["theme"]) => {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+};
+
 export interface MobileOptions {
   appVersion: string;
   /** The hub's address (default: this page's host). */
@@ -61,7 +77,11 @@ export class MobileService implements HuddleApi {
   private hiddenAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(private readonly opts: MobileOptions) {}
+  private settings: Settings = { startWithWindows: false, theme: loadTheme() };
+
+  constructor(private readonly opts: MobileOptions) {
+    applyTheme(this.settings.theme);
+  }
 
   private get address(): string {
     return this.opts.hubAddress ?? `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -109,8 +129,12 @@ export class MobileService implements HuddleApi {
     if (!this.config) return;
     try {
       await unlock(this.config.lockId);
-    } catch {
-      this.phone = { ...this.phone, lock: "locked", error: null };
+    } catch (e) {
+      // Replaced by a newer request (a tap on Unlock): that one decides.
+      if ((e as Error).name === "AbortError") return;
+      // Said, not silent: a button that seems to do nothing was the complaint.
+      const error = (e as Error).name === "NotAllowedError" ? "Not unlocked (cancelled or timed out). Tap Unlock to try again." : `Couldn't unlock: ${(e as Error).message}`;
+      this.phone = { ...this.phone, lock: "locked", error };
       return this.changed();
     }
     this.phone = { ...this.phone, lock: "open", error: null };
@@ -134,7 +158,8 @@ export class MobileService implements HuddleApi {
     if (this.hubState) this.hubState = { ...this.hubState, connection: "connecting", current };
     if (current && this.config) this.config = this.saveLast(current);
     this.changed();
-    void this.unlock();
+    // A moment later: right at "visible" the page may not have focus yet, and Android then never shows the prompt.
+    setTimeout(() => void this.unlock(), 400);
   }
 
   // ---- the hub -------------------------------------------------------------------------
@@ -457,7 +482,7 @@ export class MobileService implements HuddleApi {
       folder: null,
       copy: { state: "none" },
       session: this.session?.getState() ?? null,
-      settings: { startWithWindows: false, theme: "system" },
+      settings: this.settings,
       update: { state: "idle" },
       checks: [],
       setupError: null,
@@ -561,7 +586,17 @@ export class MobileService implements HuddleApi {
   }
   async retryCopy() {}
   async runChecks() {}
-  async setSettings() {}
+  async setSettings(s: Partial<Settings>) {
+    if (!s.theme) return;
+    this.settings = { ...this.settings, theme: s.theme };
+    try {
+      localStorage.setItem(THEME_KEY, s.theme);
+    } catch {
+      /* private mode: this visit only */
+    }
+    applyTheme(s.theme);
+    this.changed();
+  }
   async moveFolder() {
     return "not on a phone";
   }
