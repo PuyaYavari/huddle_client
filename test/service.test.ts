@@ -134,7 +134,7 @@ describe("the app's service with the hub (client 0006)", () => {
     expect(again.snapshot().hub!.current).toBe("game");
   }, 40_000);
 
-  it("carries a 0.3.x config over: same token, the old copy and drafts go to the project", async () => {
+  it("carries a 0.3.x config over: same token, the old copy and drafts go to the project, which opens", async () => {
     // A 0.3.x app joined the host that became this hub (adopted: same token).
     const code = invite("Adrian", [{ projectId: "game", role: "developer" }]);
     const r = store.redeemInvite(code, "laptop", new Date());
@@ -160,6 +160,10 @@ describe("the app's service with the hub (client 0006)", () => {
     expect(g(legacy, "remote", "get-url", "origin")).toBe(`http://127.0.0.1:${port}/p/game/git/root`);
     expect(existsSync(Session.draftFileFor(`ws://127.0.0.1:${port}/p/game/ws`))).toBe(true);
     await until(() => s.snapshot().hub!.drafts.includes("game"));
+    // The carried-over project was the last one used: it opens without the picker.
+    expect(loadConfig().hub!.last).toBe("game");
+    await until(() => s.snapshot().phase === "client");
+    expect(s.snapshot().hub!.current).toBe("game");
   }, 30_000);
 
   it("goes back to the picker when access is removed while a project is open", async () => {

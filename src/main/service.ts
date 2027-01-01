@@ -180,12 +180,13 @@ export class ClientService extends EventEmitter<ServiceEvents> {
       delete this.hubState.retryInMs;
       this.refreshDrafts();
       if (w.app && w.app.version !== this.appVersion && this.entry) this.emit("updateSource", { host: address, token: this.entry.token });
-      void this.carryOver(w.projects);
-      // Reconnected with a project open: its own connection carries on. Otherwise the last one opens (decision 10).
-      if (!this.hubState.current) {
+      // Reconnected with a project open: its own connection carries on. Otherwise the last one opens (decision 10);
+      // after the move from 0.3.x that is the project the old host's copy went to.
+      void this.carryOver(w.projects).then(() => {
+        if (this.hub !== hub || !this.hubState || this.hubState.current) return;
         const last = this.entry?.last;
         if (last && w.projects.some((p) => p.id === last)) void this.openProject(last);
-      }
+      });
       this.changed();
     });
     hub.on("message", (m) => {
@@ -292,6 +293,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     this.entry =
       updateHub((e) => {
         e.projects[project.id] = { ...e.projects[project.id], dir };
+        e.last ??= project.id;
         delete e.legacyDir;
       }) ?? this.entry;
     this.refreshDrafts();
