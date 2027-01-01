@@ -11,5 +11,6 @@ One folder per feature, numbered in the order the features were started, like a 
 | 0005 | [Progress and planning](0005-progress-and-planning/README.md) | Done | 2026-12-30 | Progress and Planning sections; the owner’s open questions by feature. |
 | 0006 | [Projects](0006-projects/README.md) | Done | 2027-01-01 | Sign-in at the hub, the project picker and switcher, the hub owner's view. |
 | 0007 | [Mobile](0007-mobile/README.md) | Done | 2027-01-01 | The phone's web app from the same components; the PC app's side of phones. |
+| 0008 | [Activity view](0008-activity-view/README.md) | In progress | 2027-01-01 | The agents' status in the status bar, a details panel, Progress and the project cards. |
 
 Product-wide decisions: `../../CLAUDE.md`. Product features: `../../features/`.
