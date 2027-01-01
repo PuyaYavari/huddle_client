@@ -34,3 +34,4 @@ None left.
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|
+| [fba530c](https://github.com/PuyaYavari/huddle_client/commit/fba530c02e42490d60c2041f0a7bd60bf296914b) | 2027-01-01 | | Status line, agents panel, Building in Progress and on cards, notices; app 0.6.0 |
