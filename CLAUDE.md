@@ -3,7 +3,7 @@
 The Huddle desktop app each developer runs to connect to a host: shows questions and sends answers, runs the commands the host asks for and sends back the results, sends recommended changes, and gives the owner their screens. Never talks to Claude and needs no Claude account. Product goal, architecture, settled decisions and how we work (including the development process): see the workspace root `../CLAUDE.md`. Feature logs (decisions, reasons, scenarios, commits): `features/`. Related projects (siblings of this folder): `../host`: the central agent the client connects to, which also serves this app's installer and updates.
 
 ## Status
-0001 Connection and identity, 0002 Question UI and 0003 Command runner are Done (2026-12-29). 0004 Desktop app (the Electron app replacing the terminal client) is Done (2026-12-30). 0005 Progress and planning is Done (2027-01-01; app 0.3.3).
+0001 Connection and identity, 0002 Question UI and 0003 Command runner are Done (2026-12-29). 0004 Desktop app (the Electron app replacing the terminal client) is Done (2026-12-30). 0005 Progress and planning is Done (2027-01-01; app 0.3.3). 0006 Projects (the hub: picker, switcher, the hub owner's view) is being discussed.
 
 ## Stack
 Electron 45 desktop app, TypeScript (strict), React 19 for the window, electron-vite 6 (Vite 7), electron-builder 26 (Windows NSIS installer, unsigned), electron-updater (updates from the joined host), `ws`. Node 24 or newer to build. Tests: Vitest (core), React Testing Library in jsdom (screens), Playwright for Electron (end to end). The protocol schemas come from `../host/protocol` (local-path dependency, bundled into the app): build the host first. The app brings its own git (MinGit) in the installer.
