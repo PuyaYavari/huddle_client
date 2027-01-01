@@ -1,6 +1,6 @@
 # Start a project
 
-**Status:** Discussing (started 2027-01-02, broken down from product 0008) · **Project:** client (`client/`)
+**Status:** Agreed (2027-01-02, broken down from product 0008) · **Project:** client (`client/`)
 **Related:** host 0010 Project setup discussion, hub 0004 Starting projects
 **Product feature:** [0008 Start a project](../../../features/0008-start-a-project/README.md)
 
@@ -18,10 +18,58 @@ The "Start a project" button, the setup screen with the lead, and the setup card
 | 6 | **When it's done, an offer to invite people** | Product decision 12 |
 | 7 | **On the PC and the phone, for the hub owner only** | Product decision 11 |
 
+## Decisions (this feature)
+| # | Decision | Why |
+|---|---|---|
+| 8 | **One column: the setup card appears inside the conversation**, as the lead's latest message. Dropped: a panel beside the chat | Recommended and chosen (2027-01-02): the same on the PC and the phone |
+| 9 | **"Start a project" is the main button; "Add a project" becomes the secondary "Add an existing project".** Dropped: leaving Add as it is | Recommended and chosen (2027-01-02): the names show the difference |
+| 10 | **Away from the hub's computer the folder is typed**, filled in with the suggestion and checked by the hub; Browse shows only on the hub's computer. Dropped: not changeable remotely | Recommended and chosen (2027-01-02): other devices can't see the hub's disk |
+| 11 | **Only the hub owner sees a project that is setting up, in the picker with a "Setting up" badge**; opening it continues. Dropped: only on the Hub page | Recommended and chosen (2027-01-02) |
+
+## Screens
+**Form** (Hub > Projects > Start a project): the name; the folder, which follows the name until it's edited; a problem is shown under its field; Start, Cancel. Start opens the setup screen.
+
+**Setup screen** (replaces the project's sections until it's ready):
+```
+Set up Game              [Show the setup] [Cancel]
+--------------------------------------------------
+Huddle  Tell me about Game: what is it...
+                            You  A puzzle game...
+Lead    Which platform first?
+        [Android (Recommended)] [Both]
+
++- The setup ------------------------------------+
+| Goal: a daily puzzle game                      |
+| backend/  API          Kotlin                  |
+| app/      Phone app    Flutter                 |
+| [x] Create on GitHub  [account v] [private v]  |
+|     Game_Root, game_backend, game_app   [Edit] |
+| [Create the project]                           |
++------------------------------------------------+
+[ Write a message...                      ] [Send]
+```
+- Only the latest message's quick replies can be pressed; pressing one sends it as a message.
+- A replaced card stays in the conversation, folded and without buttons.
+- "Create on GitHub" is checked by default when gh is ready, and repositories are private by default. Otherwise it is unchecked and disabled, with the reason.
+- While the lead works: "The lead is thinking"; at the usage limit, when it resumes.
+- Cancel asks first: "Delete this setup and its discussion?"
+
+**Creating:** the card shows each step as waiting, running, done or failed with its reason. On a failure: Retry, the names to edit, and "Continue local only" while nothing is on GitHub. The last step is "Writing the docs", with "Open anyway" when the lead is stuck. The app can be closed meanwhile; the steps continue.
+
+**Ready:** the project opens normally, with a notice: "Game is ready. Invite people", which opens Hub > Access. The setup conversation stays in Planning.
+
+**Publish to GitHub:** on a local project's card in Hub > Projects: account, visibility and names, then the same steps.
+
+## Testing
+- Screen tests: the form (name to folder, problems, Browse only on the hub's computer), quick replies, the card (edits, gh not ready, replaced cards), the steps with Retry, the picker's badge, nothing of it for others.
+- End to end, on the desktop and the phone: start, discuss with a scripted lead, confirm, ready, against a real hub with a fake gh; and cancelling.
+- The real project on the owner's hub (product decision 18).
+
+## Rollout
+Host and hub first, then the app (0.7.0) for the PC and the phone. Publishing and restarting the live hub only after asking the owner.
+
 ## Open questions
-1. The layout of the form, the setup screen and the card, on the PC and the phone.
-2. Choosing the folder from the phone or another PC, where Browse can't see the hub's disk.
-3. How projects that are setting up look in the picker and the switcher.
+None.
 
 ## Database
 No database changes (host 0010 and hub 0004 have theirs).
