@@ -13,7 +13,7 @@ import {
 } from "@huddle/protocol";
 import { WebSocket } from "ws";
 
-export const CLIENT_VERSION = "0.3.3";
+export const CLIENT_VERSION = "0.4.0";
 
 export type Auth = { token: string } | { code: string };
 type Welcome = Extract<HostMessage, { type: "welcome" }>;
@@ -27,7 +27,7 @@ export interface ConnectionEvents {
   /** The host refused; the connection won't retry. */
   refused: [refused: Refused];
   /** The link dropped; it retries in `retryInMs`. */
-  disconnected: [info: { retryInMs: number; reason: string }];
+  disconnected: [info: { retryInMs: number; reason: string; status?: number }];
   /** Any other message from the host, for later features. */
   message: [message: HostMessage];
 }
@@ -39,12 +39,17 @@ export interface ConnectionOptions {
   pingMs?: number;
   deadAfterMs?: number;
   maxRetryMs?: number;
+  /** Headers for the WebSocket upgrade: behind the hub, `Authorization: Bearer <hub token>` (client 0006). */
+  headers?: Record<string, string>;
   /** Answers to the host's state queries; "client" is built in. */
   stateHandlers?: Record<string, () => Promise<Record<string, unknown>> | Record<string, unknown>>;
 }
 
 export class Connection extends EventEmitter<ConnectionEvents> {
-  private readonly opts: Required<Omit<ConnectionOptions, "auth" | "stateHandlers">>;
+  private readonly opts: Required<Omit<ConnectionOptions, "auth" | "stateHandlers" | "headers">>;
+  private readonly headers: Record<string, string> | undefined;
+  /** The HTTP status when the upgrade itself was refused (the hub: 401, 403, 404, 503). */
+  private httpStatus: number | undefined;
   private auth: Auth;
   private readonly stateHandlers: NonNullable<ConnectionOptions["stateHandlers"]>;
   private ws: WebSocket | null = null;
@@ -59,6 +64,7 @@ export class Connection extends EventEmitter<ConnectionEvents> {
   constructor(options: ConnectionOptions) {
     super();
     this.auth = options.auth;
+    this.headers = options.headers;
     this.opts = {
       address: options.address,
       pingMs: options.pingMs ?? 15_000,
@@ -104,8 +110,9 @@ export class Connection extends EventEmitter<ConnectionEvents> {
   }
 
   private open(): void {
-    const ws = new WebSocket(this.opts.address, { handshakeTimeout: 10_000 });
+    const ws = new WebSocket(this.opts.address, { handshakeTimeout: 10_000, ...(this.headers ? { headers: this.headers } : {}) });
     this.ws = ws;
+    this.httpStatus = undefined;
     ws.on("open", () => {
       this.lastSeen = Date.now();
       const client = { name: "huddle-client", version: CLIENT_VERSION };
@@ -120,8 +127,10 @@ export class Connection extends EventEmitter<ConnectionEvents> {
       this.handle(data.toString());
     });
     ws.on("close", (_code, reason) => this.closed(ws, reason.toString()));
-    ws.on("error", () => {
+    ws.on("error", (e) => {
       // "close" follows and handles the retry.
+      const status = /Unexpected server response: (\d+)/.exec(e.message)?.[1];
+      if (status) this.httpStatus = Number(status);
     });
   }
 
@@ -186,7 +195,7 @@ export class Connection extends EventEmitter<ConnectionEvents> {
     // 1 s, 2 s, 4 s … up to 30 s between attempts.
     const retryInMs = Math.min(1000 * 2 ** this.retries, this.opts.maxRetryMs);
     this.retries++;
-    this.emit("disconnected", { retryInMs, reason: reason || "connection lost" });
+    this.emit("disconnected", { retryInMs, reason: reason || "connection lost", ...(this.httpStatus ? { status: this.httpStatus } : {}) });
     this.retryTimer = setTimeout(() => this.open(), retryInMs);
   }
 

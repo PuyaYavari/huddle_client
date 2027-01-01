@@ -1,28 +1,30 @@
-// The app's client service (client 0004): what the terminal client's cli.ts did, for the
-// desktop app. It owns the connection, the Session and the copy of the codebase, does setup
-// (join with an invite, the folder, the checks) and settings, and tells the window about every
-// change as a snapshot. No Electron here, so it can be tested on its own; index.ts adds the
-// window, the tray, dialogs and updates.
+// The app's client service (client 0004, client 0006): it signs in to the hub, keeps the person's
+// project cards (and, for the hub owner, the hub's view), opens one project at a time through the
+// hub, and owns that project's connection, Session and copy of the codebase. It does setup (join
+// with an invite, the folder, the checks) and settings, and tells the window about every change
+// as a snapshot. No Electron here, so it can be tested on its own; index.ts adds the window, the
+// tray, dialogs and updates.
 //
-// The copy (client 0004 decisions 16-18): after joining, the host's welcome says whether this is
-// its own computer. If so the codebase itself is used; otherwise the developer picks a place and
-// the code is cloned into <place>\<codebase> at once.
+// The copy (client 0004 decisions 16-18, product 0004 decision 12): on the hub's own computer the
+// project's codebase itself is used; otherwise the copy goes in <place>\<codebase>, the place
+// asked once and used for every project.
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
-import { checkVersion, PROTOCOL_VERSION } from "@huddle/protocol";
-import { configDir, forgetHost, loadConfig, normalizeAddress, rememberHost, setHostDir } from "../core/config.js";
+import { basename, join } from "node:path";
+import { checkVersion, PROTOCOL_VERSION, type HubMessage, type ProjectCard } from "@huddle/protocol";
+import { configDir, forgetHub, loadHub, normalizeAddress, projectAddress, saveHub, updateHub, type HubEntry } from "../core/config.js";
 import { Connection, type Auth } from "../core/connection.js";
+import { HubConnection } from "../core/hub.js";
 import { parseInvite } from "../core/invite.js";
 import { checkRequires, type ToolCheck } from "../core/requires.js";
 import { Session } from "../core/session.js";
-import { cloneDirFor, copyDirIn, GitWorkspace, LocalWorkspace, unusableDir } from "../core/workspace.js";
-import type { CopyState, JoinRequest, Settings, Snapshot, UpdateProgress } from "../shared/api.js";
+import { copyDirIn, GitWorkspace, LocalWorkspace, moveOrigin, unusableDir } from "../core/workspace.js";
+import type { CopyState, HubOwnerRequest, HubState, JoinRequest, Settings, Snapshot, StartingState, UpdateProgress } from "../shared/api.js";
 
 export interface ServiceEvents {
   changed: [];
-  /** The host has a newer app (or this one is too old): index.ts points the updater at the host. */
+  /** The hub has a newer app (or this one is too old): index.ts points the updater at the hub. */
   updateSource: [source: { host: string; token: string }];
 }
 
@@ -44,46 +46,73 @@ export function defaultPlace(): string {
   return join(existsSync(docs) ? docs : homedir(), "Huddle");
 }
 
+/** Whether a draft file holds unsent answers (the switcher's dot, client 0006 decision 3). */
+function hasDrafts(file: string): boolean {
+  try {
+    const d = JSON.parse(readFileSync(file, "utf8")) as { drafts?: Record<string, unknown> } | null;
+    return !!d && Object.keys(d.drafts ?? {}).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export class ClientService extends EventEmitter<ServiceEvents> {
+  // ---- the hub ----
+  private hub: HubConnection | null = null;
+  private entry: HubEntry | null = null;
+  private hubState: HubState | null = null;
+  private mustUpdate = false;
+  private starting: StartingState | null = null;
+  /** Times the open project was reopened after its host closed the connection (role changed): no loops. */
+  private reopened = 0;
+
+  // ---- the open project ----
   private conn: Connection | null = null;
   private session: Session | null = null;
   private address: string | null = null;
-  private token = "";
   private folder: string | null = null;
-  /** The copy's folder from the config (null: to be asked after the welcome). */
-  private knownDir: string | null = null;
   private needFolder = false;
   private copy: CopyState = { state: "none" };
   private workspace: GitWorkspace | LocalWorkspace | null = null;
   private codebase: string | null = null;
-  private setupError: string | null = null;
   private checks: ToolCheck[] | null = null;
+  private unsubscribe: (() => void) | null = null;
+
+  private setupError: string | null = null;
   private settings: Settings = loadSettings();
   private update: UpdateProgress = { state: "idle" };
-  private unsubscribe: (() => void) | null = null;
 
   constructor(private readonly appVersion: string) {
     super();
   }
 
-  /** Connects to the host joined last, if any (decision 18: the terminal client's config is used as it is). */
+  /** Signs in to the hub remembered (carried over from a 0.3.x host the first time, decision 4). */
   start(): void {
-    const config = loadConfig();
-    const address = config.defaultHost;
-    const entry = address ? config.hosts[address] : undefined;
-    // The terminal client's default clone folder is still used if it holds a copy.
-    const old = address ? cloneDirFor(address) : null;
-    if (address && entry) this.open(address, { token: entry.token }, entry.dir ?? (old && existsSync(join(old, ".git")) ? old : null));
+    this.entry = loadHub();
+    if (this.entry) this.connectHub(this.entry.address, { token: this.entry.token });
     else this.changed();
   }
 
   stop(): void {
     this.conn?.stop();
+    this.hub?.stop();
   }
 
   snapshot(): Snapshot {
+    const phase: Snapshot["phase"] = !this.hubState
+      ? "setup"
+      : !this.hubState.current
+        ? "picker"
+        : !this.session
+          ? "starting"
+          : this.needFolder
+            ? "folder"
+            : "client";
     return {
-      phase: !this.session ? "setup" : this.needFolder ? "folder" : "client",
+      phase,
+      hub: this.hubState,
+      starting: this.starting,
+      mustUpdate: this.mustUpdate,
       appVersion: this.appVersion,
       host: this.address,
       folder: this.folder,
@@ -104,15 +133,318 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     this.emit("changed");
   }
 
-  // ---- setup (decision 7) -----------------------------------------------------------
+  // ---- setup (client 0004 decision 7) --------------------------------------------------
 
   parseInvite(text: string): { host: string; code: string } | null {
     return parseInvite(text);
   }
 
+  async join(req: JoinRequest): Promise<void> {
+    this.setupError = null;
+    let address: string;
+    try {
+      address = normalizeAddress(req.host);
+    } catch {
+      this.setupError = `"${req.host}" isn't a hub address. Use its Tailscale name or IP, e.g. 100.82.74.117.`;
+      return this.changed();
+    }
+    this.connectHub(address, { code: req.code.trim().toUpperCase() });
+  }
+
+  // ---- the hub (client 0006) ---------------------------------------------------------
+
+  private connectHub(address: string, auth: Auth): void {
+    this.closeProject();
+    this.hub?.stop();
+    const hub = new HubConnection(address, auth);
+    this.hub = hub;
+    // Known hub: its screen (picker) shows at once, connecting; a join waits on the setup screen.
+    this.hubState = this.entry ? this.emptyHubState(address) : null;
+    hub.on("welcome", (w) => {
+      if (this.hub !== hub) return;
+      if (w.token) {
+        this.entry = { address, token: w.token, name: w.person.name, projects: {} };
+        saveHub(this.entry);
+      } else if (this.entry && this.entry.name !== w.person.name) {
+        this.entry = updateHub((e) => (e.name = w.person.name)) ?? this.entry;
+      }
+      this.setupError = null;
+      this.hubState = {
+        ...(this.hubState ?? this.emptyHubState(address)),
+        connection: "connected",
+        person: w.person,
+        projects: w.projects,
+        view: w.person.hubOwner ? (this.hubState?.view ?? null) : null,
+        newApp: w.app && w.app.version !== this.appVersion ? w.app.version : null,
+      };
+      delete this.hubState.retryInMs;
+      this.refreshDrafts();
+      if (w.app && w.app.version !== this.appVersion && this.entry) this.emit("updateSource", { host: address, token: this.entry.token });
+      void this.carryOver(w.projects);
+      // Reconnected with a project open: its own connection carries on. Otherwise the last one opens (decision 10).
+      if (!this.hubState.current) {
+        const last = this.entry?.last;
+        if (last && w.projects.some((p) => p.id === last)) void this.openProject(last);
+      }
+      this.changed();
+    });
+    hub.on("message", (m) => {
+      if (this.hub === hub) this.hubMessage(m);
+    });
+    hub.on("disconnected", ({ retryInMs }) => {
+      if (this.hub !== hub || !this.hubState) return;
+      this.hubState = { ...this.hubState, connection: "offline", retryInMs };
+      this.changed();
+    });
+    hub.on("refused", (r) => {
+      if (this.hub !== hub) return;
+      if (r.reason === "version_mismatch" && r.update === "client" && checkVersion(PROTOCOL_VERSION, r.hostVersion).ok === false) {
+        // Too old for this hub: only the update is left, from the hub.
+        this.mustUpdate = true;
+        if (this.entry) this.emit("updateSource", { host: address, token: this.entry.token });
+        this.hubState = { ...(this.hubState ?? this.emptyHubState(address)), connection: "refused", refusedMessage: r.message };
+        return this.changed();
+      }
+      if (r.reason === "bad_token" || r.reason === "revoked" || r.reason === "replaced" || !this.entry) {
+        // Signed out, or a join that failed: back to setup with the reason.
+        if (this.entry) forgetHub();
+        this.entry = null;
+        this.closeProject();
+        this.hub = null;
+        this.hubState = null;
+        this.setupError = r.message;
+        return this.changed();
+      }
+      // E.g. a second window signed in with the same token: this one stays put, not reconnecting.
+      this.hubState = { ...(this.hubState ?? this.emptyHubState(address)), connection: "refused", refusedMessage: r.message };
+      this.changed();
+    });
+    hub.start();
+    this.changed();
+  }
+
+  private emptyHubState(address: string): HubState {
+    return { address, connection: "connecting", person: null, projects: [], drafts: [], view: null, current: null, notice: null, newApp: null };
+  }
+
+  private hubMessage(m: HubMessage): void {
+    if (!this.hubState) return;
+    if (m.type === "hub.projects") {
+      const current = this.hubState.current;
+      const name = current ? this.cardName(current) : "";
+      this.hubState = { ...this.hubState, projects: m.projects };
+      if (current && !m.projects.some((p) => p.id === current)) {
+        // Access removed (product 0004 decision 11): back to the picker.
+        this.closeProject();
+        this.hubState = { ...this.hubState, current: null, notice: `You no longer have access to ${name}.` };
+      }
+      this.refreshDrafts();
+    } else if (m.type === "hub.view") {
+      this.hubState = { ...this.hubState, view: m.view };
+      // A failed project's log for the hub owner (decision 2).
+      if (this.starting?.error) {
+        const p = m.view.projects.find((x) => x.id === this.starting!.projectId);
+        if (p?.error) this.starting = { ...this.starting, log: p.error };
+      }
+    } else if (m.type === "app.available" && this.entry) {
+      if (m.version !== this.appVersion) this.hubState = { ...this.hubState, newApp: m.version };
+      this.emit("updateSource", { host: this.entry.address, token: this.entry.token });
+    }
+    this.changed();
+  }
+
+  private cardName(id: string): string {
+    return this.hubState?.projects.find((p) => p.id === id)?.name ?? this.hubState?.view?.projects.find((p) => p.id === id)?.name ?? id;
+  }
+
+  private addressOf(projectId: string): string {
+    return projectAddress(this.entry!.address, `/p/${projectId}/ws`);
+  }
+
+  private refreshDrafts(): void {
+    if (!this.hubState || !this.entry) return;
+    this.hubState = { ...this.hubState, drafts: this.hubState.projects.filter((p) => hasDrafts(Session.draftFileFor(this.addressOf(p.id)))).map((p) => p.id) };
+  }
+
+  /**
+   * From 0.3.x (decision 4): the copy of the host that became this hub goes to its project, with its
+   * drafts and recommendations, and its origin moves to the project's address behind the hub.
+   */
+  private async carryOver(projects: ProjectCard[]): Promise<void> {
+    const entry = this.entry;
+    if (!entry?.legacyDir || !projects.length) return;
+    const dir = entry.legacyDir;
+    const name = basename(dir).toLowerCase();
+    const project = projects.find((p) => p.name.toLowerCase() === name || p.id === name) ?? (projects.length === 1 ? projects[0] : undefined);
+    if (!project) return;
+    const to = this.addressOf(project.id);
+    for (const [from, target] of [
+      [Session.draftFileFor(entry.address), Session.draftFileFor(to)],
+      [Session.recommendationsFileFor(entry.address), Session.recommendationsFileFor(to)],
+    ] as const) {
+      try {
+        if (existsSync(from) && !existsSync(target)) renameSync(from, target);
+      } catch {
+        // drafts are a convenience
+      }
+    }
+    await moveOrigin(dir, entry.address, to).catch(() => false);
+    this.entry =
+      updateHub((e) => {
+        e.projects[project.id] = { ...e.projects[project.id], dir };
+        delete e.legacyDir;
+      }) ?? this.entry;
+    this.refreshDrafts();
+    this.changed();
+  }
+
+  /** Opens a project: the hub wakes its host, then the app connects to it (decisions 2, 9). */
+  async openProject(projectId: string): Promise<void> {
+    if (!this.hub || !this.hubState || !this.entry) return;
+    if (this.hubState.current === projectId && this.session) return;
+    this.closeProject();
+    this.reopened = 0;
+    this.hubState = { ...this.hubState, current: projectId, notice: null };
+    this.entry = updateHub((e) => (e.last = projectId)) ?? this.entry;
+    await this.wake(projectId);
+  }
+
+  private async wake(projectId: string): Promise<void> {
+    const hub = this.hub!;
+    this.starting = { projectId, name: this.cardName(projectId) };
+    this.changed();
+    try {
+      const ready = await hub.request({ type: "hub.open", projectId });
+      if (this.hubState?.current !== projectId || this.hub !== hub) return;
+      if (ready.type !== "hub.ready") throw new Error("the hub didn't open the project");
+      this.starting = null;
+      this.openSession(projectId, ready.path);
+    } catch (e) {
+      if (this.hubState?.current !== projectId) return;
+      const p = this.hubState.view?.projects.find((x) => x.id === projectId);
+      this.starting = { projectId, name: this.cardName(projectId), error: (e as Error).message, ...(p?.error ? { log: p.error } : {}) };
+      this.changed();
+    }
+  }
+
+  /** Closes the open project and shows the picker. */
+  showPicker(): void {
+    this.closeProject();
+    if (this.hubState) this.hubState = { ...this.hubState, current: null };
+    this.refreshDrafts();
+    this.changed();
+  }
+
+  /** The hub owner's requests (decision 1): the reply, or the error's text. */
+  async hubRequest(message: HubOwnerRequest): Promise<HubMessage | { error: string }> {
+    if (!this.hub) return { error: "not signed in to a hub" };
+    try {
+      return await this.hub.request(message);
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  }
+
+  // ---- the open project ----------------------------------------------------------------
+
+  /** Signs in to the project's host through the hub and wires the Session; the copy is set up on the welcome. */
+  private openSession(projectId: string, path: string): void {
+    const address = projectAddress(this.entry!.address, path);
+    const token = this.entry!.token;
+    this.address = address;
+    const conn = new Connection({ address, auth: { token }, headers: { Authorization: `Bearer ${token}` } });
+    const session = new Session(conn, Session.draftFileFor(address), {
+      host: address,
+      appVersion: this.appVersion,
+      checkRequires: (r) => checkRequires(r),
+      recommendationsFile: Session.recommendationsFileFor(address),
+    });
+    this.conn = conn;
+    this.session = session;
+    this.unsubscribe = session.subscribe(() => this.changed());
+    conn.on("welcome", (w) => {
+      this.codebase = w.codebase ?? null;
+      this.reopened = 0;
+      session.welcomed(w);
+      // The copy, once per connection: the codebase itself on the hub's computer (decision 12).
+      if (w.local) {
+        if (!(this.workspace instanceof LocalWorkspace) || this.workspace.dir !== w.local.codebase) {
+          this.workspace = new LocalWorkspace(w.local.codebase);
+          this.folder = w.local.codebase;
+          this.needFolder = false;
+          this.copy = { state: "local" };
+          session.setWorkspace(this.workspace);
+        }
+      } else if (!this.workspace) {
+        const known = this.entry?.projects[projectId]?.dir;
+        const place = this.entry?.place;
+        if (known) this.useCopy(known);
+        else if (place) void this.placeCopy(projectId, place);
+        else this.needFolder = true;
+      }
+      void this.runChecks();
+    });
+    conn.on("status", (s) => session.handle(s));
+    conn.on("message", (m) => session.handle(m));
+    conn.on("disconnected", ({ retryInMs, status }) => {
+      if (this.conn !== conn) return;
+      const name = this.cardName(projectId);
+      // The hub owner stopped the project while it was open (host 0007 decision 1): no waking it again by reconnecting.
+      if (session.getState().status?.state === "stopping") return this.projectClosed(projectId, { name, error: `${name} was stopped on the hub.`, stopped: true });
+      if (status === 401 || status === 403 || status === 404) {
+        this.closeProject();
+        if (this.hubState) this.hubState = { ...this.hubState, current: null, notice: status === 403 ? `You no longer have access to ${name}.` : `${name} isn't available.` };
+        return this.changed();
+      }
+      if (status === 503) return this.projectClosed(projectId, { name, error: `${name} isn't running.` });
+      session.disconnected(retryInMs);
+    });
+    conn.on("refused", (r) => {
+      if (this.conn !== conn) return;
+      // The hub closed it: access or role changed (product 0004 decision 11). Open it again once; the hub decides.
+      if (r.reason === "revoked" && this.reopened < 1) {
+        this.reopened++;
+        this.closeProject();
+        void this.wake(projectId);
+        return;
+      }
+      if (r.reason === "version_mismatch" && checkVersion(PROTOCOL_VERSION, r.hostVersion).ok === false && r.update === "client") {
+        session.mustUpdate();
+        if (this.entry) this.emit("updateSource", { host: this.entry.address, token: this.entry.token });
+      }
+      session.refused(r.message);
+    });
+    conn.start();
+    this.changed();
+  }
+
+  /** The project's connection ended for good: the starting screen with the reason and "Try again". */
+  private projectClosed(projectId: string, state: Omit<StartingState, "projectId">): void {
+    this.closeProject();
+    if (this.hubState) this.hubState = { ...this.hubState, current: projectId };
+    this.starting = { projectId, ...state };
+    this.changed();
+  }
+
+  private closeProject(): void {
+    this.unsubscribe?.();
+    this.unsubscribe = null;
+    this.conn?.stop();
+    this.conn = null;
+    this.session = null;
+    this.address = null;
+    this.folder = null;
+    this.needFolder = false;
+    this.workspace = null;
+    this.copy = { state: "none" };
+    this.codebase = null;
+    this.checks = null;
+    this.starting = null;
+  }
+
   async checkPlace(place: string): Promise<{ folder: string; error: string | null }> {
     const folder = copyDirIn(place, this.codebase);
-    if (!this.address) return { folder, error: "Not joined to a host." };
+    if (!this.address) return { folder, error: "No project open." };
     try {
       return { folder, error: (await unusableDir(folder, this.address)) ?? null };
     } catch (e) {
@@ -120,15 +452,33 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     }
   }
 
-  /** After joining: the copy goes in <place>\<codebase>, and the code comes at once (decision 16). */
+  /** The place for copies, asked once (decision 12): this project's copy goes in <place>\<codebase>, and the code comes at once. */
   async chooseFolder(place: string): Promise<string | null> {
-    if (!this.address || !this.session) return "Not joined to a host.";
+    const projectId = this.hubState?.current;
+    if (!this.address || !this.session || !projectId) return "No project open.";
     const { folder, error } = await this.checkPlace(place);
     if (error) return error;
-    setHostDir(this.address, folder);
+    this.entry =
+      updateHub((e) => {
+        e.place = place;
+        e.projects[projectId] = { ...e.projects[projectId], dir: folder };
+      }) ?? this.entry;
     this.needFolder = false;
     this.useCopy(folder);
     return null;
+  }
+
+  /** A project opened the first time with the place known: its copy goes there at once. */
+  private async placeCopy(projectId: string, place: string): Promise<void> {
+    const { folder, error } = await this.checkPlace(place);
+    if (this.hubState?.current !== projectId) return;
+    if (error) {
+      // E.g. a folder of that name that isn't this project's copy: ask for another place.
+      this.needFolder = true;
+      return this.changed();
+    }
+    this.entry = updateHub((e) => (e.projects[projectId] = { ...e.projects[projectId], dir: folder })) ?? this.entry;
+    this.useCopy(folder);
   }
 
   retryCopy(): void {
@@ -138,7 +488,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   /** Uses (and if needed makes) the copy in `folder`. */
   private useCopy(folder: string): void {
     if (!this.address || !this.session) return;
-    const ws = new GitWorkspace(this.address, () => this.token, folder);
+    const ws = new GitWorkspace(this.address, () => this.entry?.token ?? "", folder);
     this.workspace = ws;
     this.folder = folder;
     this.session.setWorkspace(ws);
@@ -162,109 +512,14 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     );
   }
 
-  async join(req: JoinRequest): Promise<void> {
-    this.setupError = null;
-    let address: string;
-    try {
-      address = normalizeAddress(req.host);
-    } catch {
-      this.setupError = `"${req.host}" isn't a host address. Use its Tailscale name or IP, e.g. 100.82.74.117.`;
-      return this.changed();
-    }
-    this.open(address, { code: req.code.trim().toUpperCase() }, null);
-  }
-
-  /** Signs in and wires the Session; the copy is set up on the welcome (`dir`: its folder, if known). */
-  private open(address: string, auth: Auth, dir: string | null): void {
-    this.close();
-    this.address = address;
-    this.knownDir = dir;
-    this.token = "token" in auth ? auth.token : "";
-    const conn = new Connection({ address, auth });
-    const session = new Session(conn, Session.draftFileFor(address), {
-      host: address,
-      appVersion: this.appVersion,
-      checkRequires: (r) => checkRequires(r),
-      recommendationsFile: Session.recommendationsFileFor(address),
-    });
-    this.conn = conn;
-    this.session = session;
-    this.unsubscribe = session.subscribe(() => this.changed());
-    conn.on("welcome", (w) => {
-      if (w.token) {
-        this.token = w.token;
-        rememberHost(address, { token: w.token, name: w.developer.name, role: w.developer.role, joinedAt: new Date().toISOString() });
-        session.notice(`Joined as ${w.developer.name} (${w.developer.role}).`);
-      }
-      this.setupError = null;
-      this.codebase = w.codebase ?? null;
-      session.welcomed(w);
-      // The copy, once per connection (decisions 16, 18): the codebase itself on the host's computer.
-      if (w.local) {
-        if (!(this.workspace instanceof LocalWorkspace) || this.workspace.dir !== w.local.codebase) {
-          this.workspace = new LocalWorkspace(w.local.codebase);
-          this.folder = w.local.codebase;
-          this.needFolder = false;
-          this.copy = { state: "local" };
-          session.setWorkspace(this.workspace);
-        }
-      } else if (!this.workspace) {
-        if (this.knownDir) this.useCopy(this.knownDir);
-        else this.needFolder = true;
-      }
-      if (w.app && w.app.version !== this.appVersion) this.emit("updateSource", { host: address, token: this.token });
-      void this.runChecks();
-    });
-    conn.on("status", (s) => session.handle(s));
-    conn.on("message", (m) => {
-      session.handle(m);
-      if (m.type === "app.available") this.emit("updateSource", { host: address, token: this.token });
-    });
-    conn.on("disconnected", ({ retryInMs }) => session.disconnected(retryInMs));
-    conn.on("refused", (r) => {
-      if (r.reason === "version_mismatch" && checkVersion(PROTOCOL_VERSION, r.hostVersion).ok === false && r.update === "client") {
-        // Too old for this host: only the update is left (decision 9), from the host it's joined to.
-        session.mustUpdate();
-        if (this.token) this.emit("updateSource", { host: address, token: this.token });
-      }
-      if (r.reason === "bad_token" || r.reason === "revoked" || r.reason === "replaced") forgetHost(address);
-      if (r.reason === "bad_code" || r.reason === "expired_code" || r.reason === "too_many_attempts") {
-        // A failed join goes back to setup with the reason.
-        this.setupError = r.message;
-        this.close();
-        this.changed();
-        return;
-      }
-      session.refused(r.message);
-    });
-    conn.start();
-    this.changed();
-  }
-
-  private close(): void {
-    this.unsubscribe?.();
-    this.unsubscribe = null;
-    this.conn?.stop();
-    this.conn = null;
-    this.session = null;
-    this.address = null;
-    this.folder = null;
-    this.knownDir = null;
-    this.needFolder = false;
-    this.workspace = null;
-    this.copy = { state: "none" };
-    this.codebase = null;
-    this.checks = null;
-  }
-
-  /** The checks of what the codebase needs (decisions 7, 12). */
+  /** The checks of what the codebase needs (client 0004 decisions 7, 12). */
   async runChecks(): Promise<void> {
     const requires = this.session?.getState().requires ?? {};
     this.checks = Object.keys(requires).length ? await checkRequires(requires) : [];
     this.changed();
   }
 
-  // ---- settings (decision 8) --------------------------------------------------------
+  // ---- settings (client 0004 decision 8) ----------------------------------------------
 
   setSettings(patch: Partial<Settings>): Settings {
     this.settings = { ...this.settings, ...patch };
@@ -278,15 +533,21 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     return this.settings;
   }
 
-  /** Moves the copy to <place>\<codebase> (host 0004 decision 9): the code is fetched there at once. */
+  /** Moves the open project's copy to <place>\<codebase>: the code is fetched there at once. */
   async moveFolder(place: string): Promise<string | null> {
-    if (this.copy.state === "local") return "This is the host's computer: Huddle uses the codebase itself.";
+    if (this.copy.state === "local") return "This is the hub's computer: Huddle uses the project's codebase itself.";
     return this.chooseFolder(place);
   }
 
+  /** Signs out of the hub on this computer. */
   leaveHost(): void {
-    if (this.address) forgetHost(this.address);
-    this.close();
+    forgetHub();
+    this.entry = null;
+    this.closeProject();
+    this.hub?.stop();
+    this.hub = null;
+    this.hubState = null;
+    this.mustUpdate = false;
     this.changed();
   }
 
@@ -295,8 +556,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     this.changed();
   }
 
-  /** For the updater: the joined host's base URL and the token. */
+  /** For the updater: the hub's address and the token. */
   updateSourceNow(): { host: string; token: string } | null {
-    return this.address && this.token ? { host: this.address, token: this.token } : null;
+    return this.entry ? { host: this.entry.address, token: this.entry.token } : null;
   }
 }

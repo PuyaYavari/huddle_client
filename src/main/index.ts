@@ -154,8 +154,8 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
   snapshot: () => service.snapshot(),
   parseInvite: (text: string) => service.parseInvite(text),
   defaultPlace: () => defaultPlace(),
-  pickFolder: async (current: string) => {
-    const r = await dialog.showOpenDialog(win!, { title: "Where should Huddle put your copy of the project?", defaultPath: current, properties: ["openDirectory", "createDirectory", "promptToCreate"] });
+  pickFolder: async (current: string, title?: string) => {
+    const r = await dialog.showOpenDialog(win!, { title: title ?? "Where should Huddle put your copies of the projects?", defaultPath: current, properties: ["openDirectory", "createDirectory", "promptToCreate"] });
     return r.canceled ? null : (r.filePaths[0] ?? null);
   },
   checkPlace: (place: string) => service.checkPlace(place),
@@ -174,6 +174,9 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
     const f = service.snapshot().folder;
     if (f && existsSync(f)) await shell.openPath(f);
   },
+  openProject: (id: string) => service.openProject(id),
+  showPicker: () => service.showPicker(),
+  hubRequest: (m: Parameters<HuddleApi["hubRequest"]>[0]) => service.hubRequest(m),
   requestBatch: () => service.getSession()?.requestBatch(),
   setDraft: (id: number, d: Parameters<HuddleApi["setDraft"]>[1]) => service.getSession()?.setDraft(id, d),
   submit: (next: boolean) => service.getSession()?.submit(next) ?? false,

@@ -3,10 +3,10 @@
 // real Session (fake transport and workspace) behind a fake window.huddle, as the main process
 // would serve it.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { HostMessage } from "@huddle/protocol";
+import type { HostMessage, HubMessage, HubView } from "@huddle/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Session } from "../src/core/session.js";
-import type { HuddleApi, Snapshot } from "../src/shared/api.js";
+import type { HubState, HuddleApi, Snapshot } from "../src/shared/api.js";
 import { App } from "../src/renderer/src/App.js";
 import { batch, command, FakeTransport, FakeWorkspace, MemoryAllowList, question, tick } from "./fakes.js";
 
@@ -16,6 +16,21 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
   const calls: Calls = [];
   const snap = (): Snapshot => ({
     phase: session ? "client" : "setup",
+    hub: session
+      ? {
+          address: "ws://100.1.2.3:7420/ws",
+          connection: "connected",
+          person: { id: 1, name: session.getState().me?.name ?? "Adrian", hubOwner: false },
+          projects: [{ id: "game", name: "Game", role: session.getState().me?.role ?? "developer", state: "running", waiting: 0 }],
+          drafts: [],
+          view: null,
+          current: "game",
+          notice: null,
+          newApp: null,
+        }
+      : null,
+    starting: null,
+    mustUpdate: false,
     appVersion: "0.2.0",
     host: "ws://100.1.2.3:7420/ws",
     folder: "D:\\Huddle\\Game",
@@ -575,5 +590,191 @@ describe("the owner's open questions by feature (product 0003 decision 10)", () 
     const general = screen.getByText("General").closest("details")!;
     expect(general.open).toBe(false);
     expect(within(general).getByText("0/1 unanswered")).toBeTruthy();
+  });
+});
+
+// ---- projects and the hub (client 0006) ------------------------------------------------
+
+const view: HubView = {
+  projects: [
+    { id: "game", name: "Game", root: "D:\\Proj\\Game", state: "running", idleMinutes: 120, alwaysOn: false, settings: { builder: true }, startedAt: new Date(Date.now() - 65 * 60_000).toISOString(), error: null, connected: ["Adrian"], waitingFor: [] },
+    { id: "tool", name: "Tool", root: "D:\\Proj\\Tool", state: "failed", idleMinutes: 60, alwaysOn: false, settings: { builder: false }, startedAt: null, error: "exited with code 1\nboom", connected: [], waitingFor: [] },
+  ],
+  people: [
+    { id: 1, name: "Puya", hubOwner: true, device: "pc", lastSeen: null, online: true },
+    { id: 2, name: "Adrian", hubOwner: false, device: "laptop", lastSeen: null, online: false },
+  ],
+  access: [{ personId: 2, projectId: "game", role: "developer" }],
+  usage: [{ projectId: "game", day: "2027-01-01", tokensIn: 1000, tokensOut: 500, cost: 1.25 }],
+  paused: null,
+};
+
+function hubState(extra: Partial<HubState> = {}): HubState {
+  return {
+    address: "ws://100.1.2.3:7420/ws",
+    connection: "connected",
+    person: { id: 2, name: "Adrian", hubOwner: false },
+    projects: [
+      { id: "game", name: "Game", role: "developer", state: "running", waiting: 2 },
+      { id: "tool", name: "Tool", role: "owner", state: "asleep", waiting: 0 },
+    ],
+    drafts: ["tool"],
+    view: null,
+    current: null,
+    notice: null,
+    newApp: null,
+    ...extra,
+  };
+}
+
+/** The window's API with a fixed snapshot (no project open) and scripted hub replies. */
+function hubApi(snapExtra: Partial<Snapshot>, reply: (m: { type: string }) => HubMessage | { error: string } = () => ({ type: "ok", id: "o", replyTo: "x" })) {
+  const calls: Calls = [];
+  const snap: Snapshot = {
+    phase: "picker",
+    hub: hubState(),
+    starting: null,
+    mustUpdate: false,
+    appVersion: "0.4.0",
+    host: null,
+    folder: null,
+    copy: { state: "none" },
+    session: null,
+    settings: { startWithWindows: false, theme: "system" },
+    update: { state: "idle" },
+    checks: null,
+    setupError: null,
+    ...snapExtra,
+  };
+  const api = new Proxy({} as HuddleApi, {
+    get: (_t, name: string) => (...args: unknown[]) => {
+      calls.push({ name, args });
+      if (name === "snapshot") return Promise.resolve(snap);
+      if (name === "onSnapshot") return () => {};
+      if (name === "hubRequest") return Promise.resolve(reply(args[0] as { type: string }));
+      if (name === "pickFolder") return Promise.resolve("D:\\Proj\\New");
+      return Promise.resolve();
+    },
+  });
+  return { api, calls };
+}
+
+describe("projects (client 0006)", () => {
+  it("picks a project from cards with role, state, waiting questions and unsent answers", async () => {
+    const { api, calls } = hubApi({});
+    await show(api);
+    expect(screen.getByRole("heading", { name: "Your projects" })).toBeTruthy();
+    const cards = within(screen.getByRole("list", { name: "Projects" })).getAllByRole("listitem");
+    expect(cards).toHaveLength(2);
+    expect(within(cards[0]!).getByText("Running")).toBeTruthy();
+    expect(within(cards[0]!).getByTitle("2 questions waiting for you")).toBeTruthy();
+    expect(within(cards[1]!).getByText("Asleep: opens in a few seconds")).toBeTruthy();
+    expect(within(cards[1]!).getByText("Unsent answers")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hub" })).toBeNull();
+    fireEvent.click(cards[1]!);
+    expect(calls.find((c) => c.name === "openProject")!.args).toEqual(["tool"]);
+  });
+
+  it("switches from the sidebar: badges of other projects, All projects", async () => {
+    const { api, calls } = hubApi({ phase: "starting", hub: hubState({ current: "tool" }), starting: { projectId: "tool", name: "Tool" } });
+    await show(api);
+    expect(screen.getByRole("heading", { name: "Starting Tool…" })).toBeTruthy();
+    const button = screen.getByRole("button", { name: "Project: Tool" });
+    expect(within(button).getByText("2")).toBeTruthy();
+    fireEvent.click(button);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Game2", "Tool", "All projects"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Game2" }));
+    expect(calls.find((c) => c.name === "openProject")!.args).toEqual(["game"]);
+    fireEvent.click(screen.getByRole("button", { name: "Project: Tool" }));
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: "All projects" }));
+    expect(calls.some((c) => c.name === "showPicker")).toBe(true);
+  });
+
+  it("shows why a project couldn't open, the log, and Try again", async () => {
+    const { api, calls } = hubApi({ phase: "starting", hub: hubState({ current: "tool" }), starting: { projectId: "tool", name: "Tool", error: "Tool failed to start", log: "exited with code 1\nboom" } });
+    await show(api);
+    expect(screen.getByRole("heading", { name: "Tool couldn't open" })).toBeTruthy();
+    expect(screen.getByText(/boom/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(calls.find((c) => c.name === "openProject")!.args).toEqual(["tool"]);
+  });
+
+  it("offers the hub's newer app in the picker", async () => {
+    const { api } = hubApi({ hub: hubState({ newApp: "0.4.1" }) });
+    await show(api);
+    expect(screen.getByText(/Huddle 0.4.1 is available \(you have 0.4.0\)/)).toBeTruthy();
+  });
+});
+
+describe("the hub owner's Hub section (client 0006 decision 1)", () => {
+  const owner = () => hubState({ person: { id: 1, name: "Puya", hubOwner: true }, view });
+
+  it("lists projects with state, uptime and usage; adds one with its starter huddle.json", async () => {
+    const { api, calls } = hubApi({ hub: owner() }, (m) =>
+      m.type === "hub.project.add" ? { type: "hub.project", id: "p", replyTo: "x", projectId: "new", starter: '{\n  "commands": {}\n}\n' } : { type: "ok", id: "o", replyTo: "x" },
+    );
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Hub" }));
+    const game = screen.getByLabelText("Project Game");
+    expect(within(game).getByText(/up 1 h 5 min/)).toBeTruthy();
+    expect(within(game).getByText(/1,500 tokens, ~\$1.25/)).toBeTruthy();
+    expect(within(screen.getByLabelText("Project Tool")).getByText("It failed to start")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add a project" }));
+    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
+    await act(() => tick(10));
+    expect(screen.getByLabelText("Root folder")).toHaveProperty("value", "D:\\Proj\\New");
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    await act(() => tick(10));
+    expect(calls.find((c) => c.name === "hubRequest" && (c.args[0] as { type: string }).type === "hub.project.add")!.args[0]).toEqual({ type: "hub.project.add", name: "New", root: "D:\\Proj\\New" });
+    expect(screen.getByRole("heading", { name: "A huddle.json for New" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save huddle.json" }));
+    await act(() => tick(10));
+    expect(calls.some((c) => c.name === "hubRequest" && (c.args[0] as { type: string; projectId?: string }).type === "hub.project.huddleJson")).toBe(true);
+    expect(screen.getByText(/the lead will commit it/)).toBeTruthy();
+  });
+
+  it("changes a project's idle time and settings; stops it", async () => {
+    const { api, calls } = hubApi({ hub: owner() });
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Hub" }));
+    const game = screen.getByLabelText("Project Game");
+    fireEvent.change(within(game).getByLabelText("Idle minutes"), { target: { value: "30" } });
+    fireEvent.change(within(game).getByLabelText("Effort"), { target: { value: "high" } });
+    fireEvent.click(within(game).getByRole("button", { name: "Save" }));
+    await act(() => tick(10));
+    expect(calls.find((c) => c.name === "hubRequest")!.args[0]).toEqual({ type: "hub.project.update", projectId: "game", idleMinutes: 30, settings: { builder: true, effort: "high" } });
+    window.confirm = () => true;
+    fireEvent.click(within(game).getByRole("button", { name: "Stop" }));
+    await act(() => tick(10));
+    expect(calls.at(-1)!.args[0]).toEqual({ type: "hub.project.stop", projectId: "game" });
+  });
+
+  it("invites with projects and roles and gives the message to send", async () => {
+    const { api, calls } = hubApi({ hub: owner() }, (m) =>
+      m.type === "hub.invite.create" ? { type: "hub.invite", id: "i", replyTo: "x", code: "ABCD-EF12", name: "Sam", expiresAt: new Date(Date.now() + 86_400_000).toISOString() } : { type: "ok", id: "o", replyTo: "x" },
+    );
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Hub" }));
+    fireEvent.click(screen.getByRole("button", { name: "Users" }));
+    fireEvent.change(screen.getByLabelText("Their name"), { target: { value: "Sam" } });
+    fireEvent.change(screen.getByLabelText("Role on Tool"), { target: { value: "owner" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create invite" }));
+    await act(() => tick(10));
+    expect(calls.find((c) => c.name === "hubRequest")!.args[0]).toEqual({ type: "hub.invite.create", name: "Sam", grants: [{ projectId: "tool", role: "owner" }] });
+    expect(screen.getByText(/Host: 100.1.2.3 · Code: ABCD-EF12/)).toBeTruthy();
+  });
+
+  it("sets access in the grid; the hub owner owns everything", async () => {
+    const { api, calls } = hubApi({ hub: owner() });
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Hub" }));
+    fireEvent.click(screen.getByRole("button", { name: "Access" }));
+    expect(screen.getAllByText("owner (hub owner)")).toHaveLength(2);
+    expect(screen.getByLabelText("Adrian on Game")).toHaveProperty("value", "developer");
+    fireEvent.change(screen.getByLabelText("Adrian on Game"), { target: { value: "" } });
+    await act(() => tick(10));
+    expect(calls.find((c) => c.name === "hubRequest")!.args[0]).toEqual({ type: "hub.access.set", personId: 2, projectId: "game", role: null });
   });
 });

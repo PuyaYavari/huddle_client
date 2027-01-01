@@ -226,3 +226,27 @@ button.icon { padding: 0 6px; min-width: 0; }
 .qgroup > summary { cursor: pointer; }
 .qgroup table { margin-top: 10px; }
 .answered { margin-top: 8px; }
+
+/* Projects (client 0006): the switcher on top of the sidebar, the picker's cards, the starting screen. */
+.switcher { position: relative; margin-bottom: 10px; }
+.switcher-button { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; width: 100%; text-align: left; padding: 6px 10px; background: none; border: 1px solid transparent; }
+.switcher-button:hover { background: var(--panel); }
+.switcher .brand-small { width: 100%; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.switcher-name { flex: 1; font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-menu { position: absolute; z-index: 20; left: 0; right: -40px; top: calc(100% + 4px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15); padding: 4px; display: flex; flex-direction: column; }
+.switcher-menu button { display: flex; align-items: center; gap: 6px; border: none; background: none; text-align: left; padding: 7px 8px; }
+.switcher-menu button:hover, .switcher-menu button.active { background: var(--accent-soft); }
+.switcher-menu button .grow { flex: 1; }
+.switcher-menu button.all { border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; color: var(--accent); margin-top: 4px; }
+.draft-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.nav-hub { margin-top: auto; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.project-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 14px; border-radius: 10px; background: var(--panel); }
+.project-card:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.project-name { font-size: 16px; }
+.starting { max-width: 560px; margin: 60px auto; }
+.progress-line { height: 4px; border-radius: 2px; background: var(--accent-soft); overflow: hidden; position: relative; margin: 14px 0; }
+.progress-line::after { content: ""; position: absolute; top: 0; bottom: 0; width: 35%; background: var(--accent); border-radius: 2px; animation: progress-slide 1.2s ease-in-out infinite; }
+@keyframes progress-slide { from { left: -35%; } to { left: 100%; } }
+textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }

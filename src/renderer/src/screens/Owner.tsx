@@ -1,22 +1,19 @@
 // Owner (client 0004 decision 6): approvals of outward steps, open questions (who has them, how
-// long, hand on), invites (with a ready message to send), developers (online, last seen,
-// revoke), the activity log and the build jobs.
+// long, hand on), the activity log and the build jobs. Invites and people are the hub's now
+// (client 0006: the hub owner's Hub section).
 import { useCallback, useEffect, useState } from "react";
 import type { HostMessage } from "@huddle/protocol";
-import { inviteMessage } from "../../../core/invite";
 import type { SessionState } from "../../../core/session";
 import type { OwnerRequest } from "../../../shared/api";
 import { api } from "../api";
 
-type Tab = "approvals" | "questions" | "invites" | "developers" | "activity" | "jobs";
+type Tab = "approvals" | "questions" | "activity" | "jobs";
 
-export function Owner({ s, host }: { s: SessionState; host: string | null }) {
+export function Owner({ s }: { s: SessionState }) {
   const [tab, setTab] = useState<Tab>(s.approvals.length ? "approvals" : "questions");
   const tabs: { id: Tab; label: string }[] = [
     { id: "approvals", label: `Approvals${s.approvals.length ? ` (${s.approvals.length})` : ""}` },
     { id: "questions", label: "Open questions" },
-    { id: "invites", label: "Invites" },
-    { id: "developers", label: "Developers" },
     { id: "activity", label: "Activity" },
     { id: "jobs", label: "Build jobs" },
   ];
@@ -32,8 +29,6 @@ export function Owner({ s, host }: { s: SessionState; host: string | null }) {
       </div>
       {tab === "approvals" && <Approvals s={s} />}
       {tab === "questions" && <OpenQuestions />}
-      {tab === "invites" && <Invites host={host} />}
-      {tab === "developers" && <Developers />}
       {tab === "activity" && <Activity />}
       {tab === "jobs" && <Jobs />}
     </div>
@@ -161,103 +156,6 @@ function OpenQuestions() {
           )}
         </details>
       ))}
-    </div>
-  );
-}
-
-function Invites({ host }: { host: string | null }) {
-  const [name, setName] = useState("");
-  const [owner, setOwner] = useState(false);
-  const [result, setResult] = useState<{ message: string; code: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const create = async () => {
-    setError(null);
-    setCopied(false);
-    const r = await api().ownerRequest({ type: "invite.create", name: name.trim(), role: owner ? "owner" : "developer" });
-    if ("error" in r) return setError(r.error);
-    if (r.type === "error") return setError(r.message);
-    if (r.type === "invite.code") setResult({ code: r.code, message: inviteMessage(host ?? "", r.code, r.expiresAt) });
-  };
-  return (
-    <div className="card stack">
-      <h2>Invite a developer</h2>
-      <div className="row">
-        <input type="text" style={{ maxWidth: 260 }} placeholder="Their name" value={name} onChange={(e) => setName(e.target.value)} />
-        <label className="row">
-          <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} /> owner
-        </label>
-        <button className="primary" disabled={!name.trim()} onClick={() => void create()}>
-          Create invite
-        </button>
-      </div>
-      {error && <div className="error">{error}</div>}
-      {result && (
-        <div className="stack">
-          <p>
-            Code: <b className="mono">{result.code}</b>. Send them this message (they need Tailscale access to this host first):
-          </p>
-          <pre className="context mono" style={{ whiteSpace: "pre-wrap" }}>
-            {result.message}
-          </pre>
-          <button
-            onClick={() => {
-              void api().copyText(result.message);
-              setCopied(true);
-            }}
-          >
-            {copied ? "Copied" : "Copy message"}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Developers() {
-  const { data, error, reload } = useOwnerList({ type: "developers.list" }, "developers");
-  return (
-    <div className="card">
-      <div className="spread">
-        <h2>Developers</h2>
-        <button onClick={() => void reload()}>Refresh</button>
-      </div>
-      {error && <div className="error">{error}</div>}
-      {data && (
-        <table>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Role</th>
-              <th>State</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {data.developers.map((d) => (
-              <tr key={d.name}>
-                <td>{d.name}</td>
-                <td>{d.role}</td>
-                <td>{d.revoked ? <span className="pill bad">revoked</span> : d.online ? <span className="pill ok">online</span> : d.lastSeenAt ? `last seen ${new Date(d.lastSeenAt).toLocaleString()}` : "never connected"}</td>
-                <td>
-                  {!d.revoked && d.role !== "owner" && (
-                    <button
-                      className="danger"
-                      onClick={async () => {
-                        if (!confirm(`Revoke ${d.name}? Their device is signed out and can't connect again without a new invite.`)) return;
-                        await api().ownerRequest({ type: "developer.revoke", developer: d.name });
-                        void reload();
-                      }}
-                    >
-                      Revoke
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
     </div>
   );
 }

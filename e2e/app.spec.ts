@@ -1,5 +1,7 @@
-// The desktop app end to end (client 0004 decision 20): the built app against a real host on
-// localhost. Setup with a pasted invite message, a question batch step by step to the review
+// The desktop app end to end (client 0004 decision 20, client 0006): the built app against a real
+// hub on localhost with two projects; SampleGame's host runs in this process so the test can play
+// the lead. Setup with a pasted invite message, the project picker and switcher, the hub owner's
+// Hub section, a question batch step by step to the review
 // page and submit, a command with approval, live output and a report, the conversation with
 // the lead, the owner's invite and developer screens, the update banner, Progress and
 // Planning with the test playing the lead (client 0005). Screenshots of each
@@ -9,12 +11,14 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { AppReleases } from "../../host/server/dist/apps.js";
 import { CommandCenter, type CommandOutcome } from "../../host/server/dist/commands.js";
 import { Desk } from "../../host/server/dist/desk.js";
 import { Host } from "../../host/server/dist/host.js";
 import { Planning } from "../../host/server/dist/planning.js";
 import { Store } from "../../host/server/dist/store.js";
+import { Hub } from "../../hub/dist/hub.js";
+import { InProcessProject } from "../../hub/dist/inprocess.js";
+import { HubStore } from "../../hub/dist/store.js";
 import { inviteMessage } from "../src/core/invite.js";
 
 const client = resolve(import.meta.dirname, "..");
@@ -25,9 +29,12 @@ const g = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, e
 let base: string;
 let store: Store;
 let host: Host;
+let hub: Hub;
+let hubStore: HubStore;
+/** Who runs the app on the hub's own computer (the codebase itself, no copy). */
+const localPeople = new Set<string>();
 let desk: Desk;
 let commands: CommandCenter;
-let apps: AppReleases;
 let planning: Planning;
 let address: string;
 
@@ -56,26 +63,53 @@ test.beforeAll(async () => {
   g(codebase, "commit", "-qm", "sample");
   store = new Store(":memory:");
   desk = new Desk({ store, codebase });
-  apps = new AppReleases(join(base, "data"), { watchMs: 200 });
-  // Everything here connects from this computer; the developer's test acts as another one, the owner's as the host's own (decision 18).
-  host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, app: apps, localDevelopers: false });
-  commands = new CommandCenter({ store, codebase, dataDir: join(base, "data"), send: (id, m) => host.sendTo(id, m as never) });
-  host.use(commands);
-  planning = new Planning({ store, codebase, broadcast: (m) => host.broadcast(m), sendToOwner: (m) => host.sendToOwner(m), queue: () => desk.queue(), pushDelayMs: 50 });
-  host.use(planning);
-  // The overview as a lead would have written it (host 0006 decision 1).
-  planning.setFeature({ key: "product/0003", level: "product", group: "Villager AI", name: "Villager AI: mind", status: "In progress (Puya)", description: "Villagers that **plan their day**: work, eat, sleep.\n\n- brain first\n- then offline life", milestones: ms(3, 5), docs: [] });
-  planning.setFeature({ key: "mod/0007", level: "project", parent: "product/0003", name: "Villager brain", status: "Done", description: "The brain.", milestones: ms(5, 5), docs: [] });
-  planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Discussing", description: "Life goes on while nobody's near.", milestones: ms(1, 5), docs: ["features/0008/README.md"] });
-  planning.setFeature({ key: "product/0002", level: "product", name: "Safe districts", status: "Done", description: "Walls and guards.", milestones: ms(5, 5), docs: [] });
-  planning.setFeature({ key: "plan/languages", level: "plan", name: "Languages", status: "Not scheduled", description: "Translations.", milestones: [], docs: [] });
-  planning.setPlanOrder(["product/0003", "plan/languages"]);
-  const [bound] = await host.start();
+  // SampleGame's host, made when the hub wakes the project, with the hub's pass key (host 0007).
+  const build = (hubKey: Buffer) => {
+    host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase, desk, hubKey });
+    commands = new CommandCenter({ store, codebase, dataDir: join(base, "data"), send: (id, m) => host.sendTo(id, m as never) });
+    host.use(commands);
+    planning = new Planning({ store, codebase, broadcast: (m) => host.broadcast(m), sendToOwner: (m) => host.sendToOwner(m), queue: () => desk.queue(), pushDelayMs: 50 });
+    host.use(planning);
+    // The overview as a lead would have written it (host 0006 decision 1).
+    planning.setFeature({ key: "product/0003", level: "product", group: "Villager AI", name: "Villager AI: mind", status: "In progress (Puya)", description: "Villagers that **plan their day**: work, eat, sleep.\n\n- brain first\n- then offline life", milestones: ms(3, 5), docs: [] });
+    planning.setFeature({ key: "mod/0007", level: "project", parent: "product/0003", name: "Villager brain", status: "Done", description: "The brain.", milestones: ms(5, 5), docs: [] });
+    planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Discussing", description: "Life goes on while nobody's near.", milestones: ms(1, 5), docs: ["features/0008/README.md"] });
+    planning.setFeature({ key: "product/0002", level: "product", name: "Safe districts", status: "Done", description: "Walls and guards.", milestones: ms(5, 5), docs: [] });
+    planning.setFeature({ key: "plan/languages", level: "plan", name: "Languages", status: "Not scheduled", description: "Translations.", milestones: [], docs: [] });
+    planning.setPlanOrder(["product/0003", "plan/languages"]);
+    return host;
+  };
+  // A second project, with a plain host, for the picker and the switcher (client 0006).
+  const other = join(base, "Other");
+  mkdirSync(other);
+  g(other, "init", "-q", "-b", "master");
+  writeFileSync(join(other, "README.md"), "# Other\n");
+  g(other, "add", "-A");
+  g(other, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "other");
+  hubStore = new HubStore(join(base, "hub", "hub.db"));
+  hubStore.addProject({ id: "samplegame", name: "SampleGame", root: codebase, dataDir: join(base, "sg-data") }, new Date());
+  hubStore.addProject({ id: "other", name: "Other", root: other, dataDir: join(base, "other-data") }, new Date());
+  hub = new Hub({
+    store: hubStore,
+    dataDir: join(base, "hub"),
+    listen: [{ host: "127.0.0.1", port: 0 }],
+    hostCli: "unused",
+    lead: false,
+    pushDelayMs: 50,
+    appWatchMs: 200,
+    // Everything connects from this computer; the owner's test acts as the hub's own, the developer's as another one (decision 18).
+    isLocal: (_remote, person) => localPeople.has(person.name),
+    processFactory: (project, opts) =>
+      new InProcessProject(project, opts, (hubKey) =>
+        project.id === "samplegame" ? build(hubKey) : new Host({ store: new Store(":memory:"), listen: [{ host: "127.0.0.1", port: 0 }], codebase: project.root, desk: undefined, hubKey }),
+      ),
+  });
+  const [bound] = await hub.start();
   address = `ws://127.0.0.1:${bound!.port}/ws`;
 });
 
 test.afterAll(async () => {
-  await host?.stop();
+  await hub?.stop();
   store?.close();
 });
 
@@ -100,24 +134,41 @@ async function launch(name: string): Promise<{ app: ElectronApplication; page: P
   return { app, page };
 }
 
+/** Closes the app; a close that hangs (seen twice, not reproduced since) is logged and the app killed, so the run ends. */
+async function closeApp(app: ElectronApplication, name: string): Promise<void> {
+  const closed = await Promise.race([app.close().then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 15_000))]);
+  if (!closed) {
+    console.log(`[${name}] the app didn't close within 15 s; killing it`);
+    app.process().kill();
+  }
+}
+
 const shot = (page: Page, name: string) => page.screenshot({ path: join(shots, `${name}.png`) });
 
-/** Joins with an invite; `place` is where the copy goes (decision 16), none on the host's computer (decision 18). */
+/** Joins the hub with an invite and opens SampleGame; `place` is where copies go (decision 16), none on the hub's computer (decision 18). */
 async function join_(page: Page, name: string, role: "owner" | "developer", place?: string) {
-  const { code, invite } = store.createInvite({ name, role }, new Date());
+  const { code, expiresAt } = hubStore.createInvite(
+    { name, hubOwner: role === "owner", grants: role === "owner" ? [] : [{ projectId: "samplegame", role }] },
+    new Date(),
+  );
   await expect(page.getByRole("heading", { name: "Welcome to Huddle" })).toBeVisible();
-  await page.getByPlaceholder(/Join Huddle/).fill(inviteMessage(address, code, invite.expiresAt));
+  await page.getByPlaceholder(/Join Huddle/).fill(inviteMessage(address, code, expiresAt));
   await expect(page.getByPlaceholder("Code", { exact: true })).toHaveValue(code);
   await shot(page, `${name}-01-setup-invite`);
   await page.getByRole("button", { name: "Join" }).click();
+  // The picker (client 0006): the projects this person may open.
+  await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible();
+  await shot(page, `${name}-01b-projects`);
+  await page.getByRole("list", { name: "Projects" }).getByRole("listitem").filter({ hasText: "SampleGame" }).click();
   if (place) {
-    await expect(page.getByRole("heading", { name: "Where should your copy of SampleGame go?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Where should your copy of SampleGame go?" })).toBeVisible({ timeout: 15_000 });
     await page.getByLabel("Place").fill(place);
     await expect(page.getByText("The code goes into")).toContainText(join(place, "SampleGame"));
     await shot(page, `${name}-02-setup-folder`);
     await page.getByRole("button", { name: "Get the code" }).click();
   }
-  await expect(page.locator(".brand")).toContainText("SampleGame");
+  await expect(page.getByRole("button", { name: "Project: SampleGame" })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Questions" })).toBeVisible();
 }
 
 test("a developer: setup, questions, a command, messages, an update", async () => {
@@ -194,7 +245,7 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     mkdirSync(rel, { recursive: true });
     writeFileSync(join(rel, "Huddle-Setup-9.9.9.exe"), "x");
     writeFileSync(join(rel, "latest.yml"), "version: 9.9.9\npath: Huddle-Setup-9.9.9.exe\n");
-    apps.publish(rel);
+    hub.apps.publish(rel);
     await expect(page.getByText("Huddle 9.9.9 is available")).toBeVisible({ timeout: 10_000 });
     await shot(page, "adrian-11-update");
 
@@ -203,15 +254,18 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     await expect(page.getByText(/java >=99/)).toBeVisible();
     await shot(page, "adrian-12-settings");
   } finally {
-    await app.close();
+    await closeApp(app, "adrian");
   }
 });
 
 test("the owner: invites and developers", async () => {
   const { app, page } = await launch("puya");
   try {
-    // The owner's app runs on the host's computer: no folder step, the codebase itself (decision 18).
-    (host as unknown as { localDevelopers: boolean }).localDevelopers = true;
+    // The owner's app runs on the hub's computer: no folder step, the codebase itself (decision 18).
+    localPeople.add("Puya");
+    // Adrian joined in the developer's test; run alone, this test adds him.
+    if (!hubStore.people().some((p) => p.name === "Adrian"))
+      hubStore.redeemInvite(hubStore.createInvite({ name: "Adrian", grants: [{ projectId: "samplegame", role: "developer" }] }, new Date()).code, "laptop", new Date());
     await join_(page, "Puya", "owner");
     await page.getByRole("button", { name: "Changes" }).click();
     await expect(page.getByRole("heading", { name: "You're on the host's computer" })).toBeVisible();
@@ -220,15 +274,35 @@ test("the owner: invites and developers", async () => {
     await expect(page.getByText(join(base, "SampleGame"))).toBeVisible();
     await expect(page.getByRole("button", { name: "Move…" })).toHaveCount(0);
     await shot(page, "puya-00-local-settings");
-    await page.getByRole("button", { name: "Owner" }).click();
-    await page.getByRole("button", { name: "Invites" }).click();
-    await page.getByPlaceholder("Their name").fill("Sam");
+    // The hub owner's Hub section (client 0006 decision 1): projects, an invite with a project, access.
+    await page.getByRole("button", { name: "Hub" }).click();
+    await expect(page.getByLabel("Project SampleGame")).toContainText("running");
+    await expect(page.getByLabel("Project Other")).toContainText("asleep");
+    await shot(page, "puya-01-hub-projects");
+    await page.getByRole("button", { name: "Users" }).click();
+    await page.getByLabel("Their name").fill("Sam");
+    await page.getByLabel("Role on Other").selectOption("developer");
     await page.getByRole("button", { name: "Create invite" }).click();
     await expect(page.locator("pre.context")).toContainText("Code:");
-    await shot(page, "puya-01-invite");
-    await page.getByRole("button", { name: "Developers" }).click();
-    await expect(page.getByRole("row", { name: /Puya owner online/ })).toBeVisible();
-    await shot(page, "puya-02-developers");
+    await expect(page.getByRole("row", { name: /Puya.*hub owner.*online/ })).toBeVisible();
+    await shot(page, "puya-02-hub-users");
+    await page.getByRole("button", { name: "Access" }).click();
+    await expect(page.getByLabel("Adrian on SampleGame")).toHaveValue("developer");
+    await page.getByLabel("Adrian on Other").selectOption("developer");
+    await expect.poll(() => hubStore.roleOn(hubStore.people().find((p) => p.name === "Adrian")!.id, "other")).toBe("developer");
+    await shot(page, "puya-02b-hub-access");
+
+    // Switching projects (client 0006 decisions 1-3): Other wakes up, then back to SampleGame.
+    await page.getByRole("button", { name: "Project: SampleGame" }).click();
+    await expect(page.getByRole("menu")).toContainText("Other");
+    await shot(page, "puya-02c-switcher");
+    await page.getByRole("menuitem", { name: /Other/ }).click();
+    await expect(page.getByRole("button", { name: "Project: Other" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Questions" })).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Project: Other" }).click();
+    await page.getByRole("menuitem", { name: /SampleGame/ }).click();
+    await expect(page.getByRole("button", { name: "Project: SampleGame" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Progress" })).toBeVisible({ timeout: 15_000 });
 
     // Progress (client 0005 decision 2): tabs, bars, a row expanded.
     await page.getByRole("button", { name: "Progress" }).click();
@@ -297,6 +371,6 @@ test("the owner: invites and developers", async () => {
     await expect(page.getByText("Do villagers sleep at night?")).toBeVisible();
     await shot(page, "puya-05-questions-by-feature");
   } finally {
-    await app.close();
+    await closeApp(app, "puya");
   }
 });

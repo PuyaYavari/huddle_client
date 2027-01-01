@@ -59,10 +59,10 @@ function killTree(child: ChildProcess): void {
   else child.kill("SIGTERM");
 }
 
-/** ws://host:port/ws → http://host:port/git/root */
+/** ws://host:port/ws → http://host:port/git/root; a project behind the hub: ws://host:port/p/<id>/ws → http://host:port/p/<id>/git/root */
 export function gitUrlFor(address: string): string {
   const u = new URL(address);
-  return `http://${u.host}/git/root`;
+  return `http://${u.host}${u.pathname.replace(/\/ws\/?$/, "")}/git/root`;
 }
 
 /** The folder for a project's copy in a place the developer picked: <place>\<codebase> (client 0004 decision 16). */
@@ -102,6 +102,21 @@ export async function unusableDir(dir: string, address: string): Promise<string 
   const origin = await runGit(dir, ["remote", "get-url", "origin"]);
   if (origin.code === 0 && origin.out.trim() === gitUrlFor(address)) return undefined;
   return `${dir} is another clone${origin.code === 0 ? ` (from ${origin.out.trim()})` : ""}, not one from this host. Pick another place.`;
+}
+
+/**
+ * A 0.3.x copy cloned from a host that is now a project behind the hub (client 0006 decision 4):
+ * its origin moves from the host's URL to the project's, so it stays usable. True if it moved or
+ * was already right.
+ */
+export async function moveOrigin(dir: string, fromAddress: string, toAddress: string): Promise<boolean> {
+  if (!existsSync(join(dir, ".git"))) return false;
+  const origin = await runGit(dir, ["remote", "get-url", "origin"]);
+  if (origin.code !== 0) return false;
+  const now = origin.out.trim();
+  if (now === gitUrlFor(toAddress)) return true;
+  if (now !== gitUrlFor(fromAddress)) return false;
+  return (await runGit(dir, ["remote", "set-url", "origin", gitUrlFor(toAddress)])).code === 0;
 }
 
 /** Runs commands and collects files in a folder: what both kinds of workspace share. */

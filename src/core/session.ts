@@ -11,7 +11,7 @@ import { describeMissing, type ToolCheck } from "./requires.js";
 export { describeDraft, draftComplete, type Draft } from "./drafts.js";
 import type { RunHandle, Workspace } from "./workspace.js";
 
-export type StatusBody = { state: "running" | "paused" | "shutting_down"; reason?: string; online: { name: string; role: Role }[] };
+export type StatusBody = { state: "running" | "paused" | "shutting_down" | "stopping"; reason?: string; online: { name: string; role: Role }[] };
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
 export type CommandMsg = Extract<HostMessage, { type: "command" }>;

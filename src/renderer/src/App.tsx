@@ -1,87 +1,112 @@
-// The app's window (client 0004): setup until a host is joined, then the shell with a sidebar
-// (Questions, Commands, Changes, Messages, Progress, Planning, Owner), banners for what's waiting, and a status bar
-// (decision 12). Settings is a page opened from the status bar (decision 8).
+// The app's window (client 0004, client 0006): setup until signed in to a hub, then the shell
+// with the project switcher on top of the sidebar (client 0006 decision 1), the picker when no
+// project is open, "Starting X…" while its host wakes up (decision 2), the project's sections
+// (Questions, Commands, Changes, Messages, Progress, Planning, Owner), the Hub section for the
+// hub owner, banners for what's waiting, and a status bar (client 0004 decision 12). Settings is
+// a page opened from the status bar (decision 8).
 import { useEffect, useState } from "react";
 import type { Snapshot } from "../../shared/api";
 import { api, useSnapshot } from "./api";
 import { Changes } from "./screens/Changes";
 import { Commands } from "./screens/Commands";
+import { Hub } from "./screens/Hub";
 import { Messages } from "./screens/Messages";
 import { Owner } from "./screens/Owner";
 import { Planning } from "./screens/Planning";
+import { Picker, Starting, Switcher } from "./screens/Projects";
 import { Progress } from "./screens/Progress";
 import { Questions } from "./screens/Questions";
 import { SettingsPage } from "./screens/Settings";
 import { FolderStep, Setup } from "./screens/Setup";
 
-export type Section = "questions" | "commands" | "changes" | "messages" | "progress" | "planning" | "owner" | "settings";
+export type Section = "questions" | "commands" | "changes" | "messages" | "progress" | "planning" | "owner" | "settings" | "hub" | "projects";
+
+const PROJECT_SECTIONS: Section[] = ["questions", "commands", "changes", "messages", "progress", "planning", "owner"];
 
 export function App() {
   const snap = useSnapshot();
   if (!snap) return <div className="empty">Starting…</div>;
+  if (snap.mustUpdate || snap.session?.update.required) return <UpdateRequired snap={snap} />;
   if (snap.phase === "setup") return <Setup snap={snap} />;
   if (snap.phase === "folder") return <FolderStep snap={snap} />;
   return <Shell snap={snap} />;
 }
 
 function Shell({ snap }: { snap: Snapshot }) {
-  const s = snap.session!;
-  const [section, setSection] = useState<Section>("questions");
-  const asking = s.commands.filter((c) => c.phase === "asking");
-  const running = s.commands.some((c) => c.phase === "preparing" || c.phase === "running" || c.phase === "sending");
-  const isOwner = s.me?.role === "owner";
+  const hub = snap.hub!;
+  const s = snap.session;
+  const [section, setSection] = useState<Section>(s ? "questions" : "projects");
+  const asking = s?.commands.filter((c) => c.phase === "asking") ?? [];
+  const running = s?.commands.some((c) => c.phase === "preparing" || c.phase === "running" || c.phase === "sending") ?? false;
+  const isOwner = s?.me?.role === "owner";
+  const hubOwner = hub.person?.hubOwner === true;
 
-  // A command waiting for approval brings the Commands section to the front (decision 12).
+  // Opening or closing a project moves to its first section or back to the picker.
+  useEffect(() => {
+    if (snap.phase === "picker" && PROJECT_SECTIONS.includes(section)) setSection("projects");
+    if (snap.phase === "client" && section === "projects") setSection("questions");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap.phase, hub.current]);
+
+  // A command waiting for approval brings the Commands section to the front (client 0004 decision 12).
   const firstAsking = asking[0]?.msg.commandId;
   useEffect(() => {
     if (firstAsking !== undefined) setSection("commands");
   }, [firstAsking]);
 
-  if (s.update.required) return <UpdateRequired snap={snap} />;
+  const nav: { id: Section; label: string; count?: number; warn?: boolean }[] = s
+    ? [
+        { id: "questions", label: "Questions", count: (s.batch ? s.batch.questions.length : s.waiting.count) + s.collisions.length, warn: s.collisions.length > 0 },
+        { id: "commands", label: "Commands", count: asking.length || (running ? 1 : 0), warn: asking.length > 0 },
+        { id: "changes", label: "Changes" },
+        { id: "messages", label: "Messages" },
+        { id: "progress", label: "Progress" },
+        { id: "planning", label: "Planning", count: isOwner ? Object.values(s.planning.unread).reduce((a, b) => a + b, 0) : 0 },
+        ...(isOwner ? [{ id: "owner" as Section, label: "Owner", count: s.approvals.length, warn: s.approvals.length > 0 }] : []),
+      ]
+    : [{ id: "projects", label: "Projects" }];
+  if (hubOwner) nav.push({ id: "hub", label: "Hub" });
 
-  const nav: { id: Section; label: string; count?: number; warn?: boolean }[] = [
-    { id: "questions", label: "Questions", count: (s.batch ? s.batch.questions.length : s.waiting.count) + s.collisions.length, warn: s.collisions.length > 0 },
-    { id: "commands", label: "Commands", count: asking.length || (running ? 1 : 0), warn: asking.length > 0 },
-    { id: "changes", label: "Changes" },
-    { id: "messages", label: "Messages" },
-    { id: "progress", label: "Progress" },
-    { id: "planning", label: "Planning", count: isOwner ? Object.values(s.planning.unread).reduce((a, b) => a + b, 0) : 0 },
-    ...(isOwner ? [{ id: "owner" as Section, label: "Owner", count: s.approvals.length, warn: s.approvals.length > 0 }] : []),
-  ];
-
+  const inProject = PROJECT_SECTIONS.includes(section) || section === "projects";
   return (
     <div className="shell">
       <div className="banners">
-        <Banners snap={snap} go={setSection} />
+        {s && <Banners snap={snap} go={setSection} />}
+        {(hub.newApp ?? s?.update.version) && <UpdateBanner snap={snap} />}
       </div>
       <nav className="sidebar" aria-label="Sections">
-        <div className="brand">
-          Huddle<span>{s.codebase ?? "…"}</span>
-        </div>
+        <Switcher hub={hub} current={hub.current} />
         {nav.map((n) => (
-          <button key={n.id} className={`nav ${section === n.id ? "active" : ""}`} onClick={() => setSection(n.id)}>
+          <button key={n.id} className={`nav ${section === n.id ? "active" : ""} ${n.id === "hub" ? "nav-hub" : ""}`} onClick={() => setSection(n.id)}>
             {n.label}
             {n.count ? <span className={`badge ${n.warn ? "warn" : ""}`}>{n.count}</span> : null}
           </button>
         ))}
       </nav>
-      <main className={`content ${section === "planning" ? "fill" : ""}`}>
-        {section === "questions" && <Questions s={s} />}
-        {section === "commands" && <Commands s={s} />}
-        {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
-        {section === "messages" && <Messages s={s} />}
-        {section === "progress" && (
-          <Progress
-            s={s}
-            discuss={(key) => {
-              setSection("planning");
-              void api().startTopic({ feature: key });
-            }}
-          />
-        )}
-        {section === "planning" && <Planning s={s} />}
-        {section === "owner" && isOwner && <Owner s={s} host={snap.host} />}
+      <main className={`content ${section === "planning" && s ? "fill" : ""}`}>
+        {section === "hub" && hubOwner && <Hub hub={hub} />}
         {section === "settings" && <SettingsPage snap={snap} />}
+        {inProject && snap.phase === "picker" && <Picker hub={hub} openHub={hubOwner ? () => setSection("hub") : undefined} />}
+        {inProject && snap.phase === "starting" && <Starting snap={snap} />}
+        {s && (
+          <>
+            {section === "questions" && <Questions s={s} />}
+            {section === "commands" && <Commands s={s} />}
+            {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
+            {section === "messages" && <Messages s={s} />}
+            {section === "progress" && (
+              <Progress
+                s={s}
+                discuss={(key) => {
+                  setSection("planning");
+                  void api().startTopic({ feature: key });
+                }}
+              />
+            )}
+            {section === "planning" && <Planning s={s} />}
+            {section === "owner" && isOwner && <Owner s={s} />}
+          </>
+        )}
       </main>
       <StatusBar snap={snap} openSettings={() => setSection("settings")} />
     </div>
@@ -95,16 +120,16 @@ function Banners({ snap, go }: { snap: Snapshot; go: (s: Section) => void }) {
     out.push(
       <div className="banner" key="refused">
         <div className="grow">
-          <b>The host refused the connection.</b> {s.refusedMessage}
+          <b>The project's host closed the connection.</b> {s.refusedMessage}
         </div>
-        <button onClick={() => void api().leaveHost()}>Join again</button>
+        <button onClick={() => void api().showPicker()}>All projects</button>
       </div>,
     );
   if (s.connection === "offline")
     out.push(
       <div className="banner" key="offline">
         <div className="grow">
-          <b>The host is offline.</b> Retrying{s.retryInMs ? ` in ${Math.round(s.retryInMs / 1000)} s` : ""}; work waits until it's back.
+          <b>The project is offline.</b> Retrying{s.retryInMs ? ` in ${Math.round(s.retryInMs / 1000)} s` : ""}; work waits until it's back.
         </div>
       </div>,
     );
@@ -153,13 +178,12 @@ function Banners({ snap, go }: { snap: Snapshot; go: (s: Section) => void }) {
         <button onClick={() => go("questions")}>Settle</button>
       </div>,
     );
-  if (s.update.version) out.push(<UpdateBanner key="update" snap={snap} />);
   return <>{out}</>;
 }
 
 function UpdateBanner({ snap }: { snap: Snapshot }) {
   const u = snap.update;
-  const version = snap.session!.update.version;
+  const version = snap.hub?.newApp ?? snap.session?.update.version;
   return (
     <div className="banner info">
       <div className="grow">
@@ -191,7 +215,7 @@ function UpdateRequired({ snap }: { snap: Snapshot }) {
   return (
     <div className="setup">
       <h1>Huddle needs an update</h1>
-      <p>This host runs a newer Huddle that this app can't talk to. Update to continue; your answers in progress are kept.</p>
+      <p>The hub runs a newer Huddle that this app can't talk to. Update to continue; your answers in progress are kept.</p>
       {u.state === "error" && <div className="error">{u.error}</div>}
       <div className="row" style={{ marginTop: 14 }}>
         {u.state === "ready" ? (
@@ -209,18 +233,29 @@ function UpdateRequired({ snap }: { snap: Snapshot }) {
 }
 
 function StatusBar({ snap, openSettings }: { snap: Snapshot; openSettings: () => void }) {
-  const s = snap.session!;
-  const host = snap.host?.replace(/^ws:\/\/|\/ws$/g, "") ?? "";
-  const state =
-    s.connection === "connected"
+  const s = snap.session;
+  const hub = snap.hub;
+  const where = hub?.address.replace(/^ws:\/\/|\/ws$/g, "") ?? "";
+  const project = hub?.current ? (hub.projects.find((p) => p.id === hub.current)?.name ?? hub.current) : null;
+  const state = s
+    ? s.connection === "connected"
       ? s.status?.state === "paused"
-        ? { dot: "warn", text: `Host paused${s.status.reason ? `: ${s.status.reason}` : ""}` }
-        : { dot: "ok", text: `Connected to ${host}` }
+        ? { dot: "warn", text: `${project} paused${s.status.reason ? `: ${s.status.reason}` : ""}` }
+        : s.status?.state === "stopping"
+          ? { dot: "warn", text: `${project} is stopping${s.status.reason ? `: ${s.status.reason}` : ""}` }
+          : { dot: "ok", text: `${project} on ${where}` }
       : s.connection === "connecting"
-        ? { dot: "warn", text: `Connecting to ${host}…` }
+        ? { dot: "warn", text: `Connecting to ${project}…` }
         : s.connection === "offline"
-          ? { dot: "bad", text: "Host offline" }
-          : { dot: "bad", text: "Refused" };
+          ? { dot: "bad", text: `${project} offline` }
+          : { dot: "bad", text: "Refused" }
+    : hub?.connection === "connected"
+      ? { dot: "ok", text: `Signed in to ${where}` }
+      : hub?.connection === "offline"
+        ? { dot: "bad", text: "Hub offline" }
+        : hub?.connection === "refused"
+          ? { dot: "bad", text: "Signed out here" }
+          : { dot: "warn", text: `Connecting to ${where}…` };
   const failed = snap.checks?.filter((c) => !c.ok) ?? [];
   return (
     <footer className="statusbar">
@@ -228,12 +263,17 @@ function StatusBar({ snap, openSettings }: { snap: Snapshot; openSettings: () =>
         <span className={`dot ${state.dot}`} />
         {state.text}
       </span>
-      {s.status && <span>Online: {s.status.online.map((d) => d.name).join(", ") || "nobody"}</span>}
-      {s.me && (
+      {s?.status && <span>Online: {s.status.online.map((d) => d.name).join(", ") || "nobody"}</span>}
+      {s?.me ? (
         <span>
           You: {s.me.name} ({s.me.role})
         </span>
-      )}
+      ) : hub?.person ? (
+        <span>
+          You: {hub.person.name}
+          {hub.person.hubOwner ? " (hub owner)" : ""}
+        </span>
+      ) : null}
       <span className="grow" />
       {failed.length > 0 && (
         <button className="link small" onClick={openSettings} title={failed.map((f) => f.detail).join("\n")}>

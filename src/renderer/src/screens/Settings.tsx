@@ -1,5 +1,6 @@
-// Settings (client 0004 decision 8): the folder of your copy (open, move), start with Windows,
-// the checks of what the codebase needs (decision 12, rerun here), and leaving this host.
+// Settings (client 0004 decision 8): the open project's folder (open, move) and the checks of
+// what its codebase needs (decision 12, rerun here); the theme, start with Windows, and signing
+// out of the hub (client 0006).
 import { useState } from "react";
 import type { Snapshot } from "../../../shared/api";
 import { api } from "../api";
@@ -7,18 +8,21 @@ import { api } from "../api";
 export function SettingsPage({ snap }: { snap: Snapshot }) {
   const [moveError, setMoveError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
-  const s = snap.session!;
+  const s = snap.session;
   const local = snap.copy.state === "local";
+  const project = snap.hub?.current ? (snap.hub.projects.find((p) => p.id === snap.hub!.current)?.name ?? snap.hub.current) : null;
   return (
     <div className="stack">
       <h1>Settings</h1>
 
+      {s && (
+      <>
       <div className="card stack">
         <h2>{local ? "The codebase" : "Your copy of the project"}</h2>
         <p>
           <code>{snap.folder ?? "not picked yet"}</code>
         </p>
-        {local && <p className="muted small">This is the host's computer, so Huddle uses the codebase itself: commands run there, after any build in progress.</p>}
+        {local && <p className="muted small">This is the hub's computer, so Huddle uses {project}'s codebase itself: commands run there, after any build in progress.</p>}
         <div className="row">
           <button onClick={() => void api().openFolder()}>Open folder</button>
           {!local && (
@@ -35,8 +39,8 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
         </div>
         {!local && (
           <p className="muted small">
-            Pick a place: Huddle gets a fresh copy into a {s.codebase ?? "project"} folder there at once and uses it from then on. The old folder stays as it is; delete it
-            yourself when you no longer need it.
+            Pick a place: Huddle gets a fresh copy of {project} into a {s.codebase ?? "project"} folder there at once and uses it from then on; new projects go there
+            too. The old folder stays as it is; delete it yourself when you no longer need it.
           </p>
         )}
         {moveError && <div className="error">{moveError}</div>}
@@ -76,6 +80,8 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
           </button>
         </div>
       </div>
+      </>
+      )}
 
       <div className="card stack">
         <h2>Huddle</h2>
@@ -94,21 +100,23 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
         <p className="muted small">Closing the window keeps Huddle connected in the tray; quit from the tray icon's menu.</p>
         <p className="muted small">
           Version {snap.appVersion}
-          {s.update.version ? ` · ${s.update.version} available` : ""}
+          {(snap.hub?.newApp ?? s?.update.version) ? ` · ${snap.hub?.newApp ?? s?.update.version} available` : ""}
         </p>
       </div>
 
       <div className="card stack">
-        <h2>Leave this host</h2>
-        <p className="muted">Signs this computer out of {snap.host?.replace(/^ws:\/\/|\/ws$/g, "")}. {local ? "The codebase isn't touched." : "Your copy of the project stays on disk."} You need a new invite to come back.</p>
+        <h2>Sign out of the hub</h2>
+        <p className="muted">
+          Signs this computer out of {snap.hub?.address.replace(/^ws:\/\/|\/ws$/g, "")}. The projects' folders stay on disk as they are. You need a new invite to come back.
+        </p>
         <div>
           <button
             className="danger"
             onClick={() => {
-              if (confirm("Leave this host? You'll need a new invite to join again.")) void api().leaveHost();
+              if (confirm("Sign out of the hub? You'll need a new invite to come back.")) void api().leaveHost();
             }}
           >
-            Leave host
+            Sign out
           </button>
         </div>
       </div>

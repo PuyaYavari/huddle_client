@@ -2,7 +2,7 @@
 // user's config folder readable only by them (host 0001 decision 13).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Role } from "@huddle/protocol";
 
 export interface HostEntry {
@@ -14,11 +14,28 @@ export interface HostEntry {
   dir?: string;
 }
 
+/** The hub the app signs in to (client 0006): one token for every project. */
+export interface HubEntry {
+  /** ws://host:port/ws */
+  address: string;
+  token: string;
+  name: string;
+  /** Where new projects' copies go, each in <place>\<codebase> (product 0004 decision 12). */
+  place?: string;
+  /** Per project: the folder of its copy, if known. */
+  projects: Record<string, { dir?: string }>;
+  /** The project opened last: it opens straight away next time (decision 10). */
+  last?: string;
+  /** From 0.3.x: the copy of the host that became this hub, to be matched to its project after the first welcome (decision 4). */
+  legacyDir?: string;
+}
+
 export interface ClientConfig {
-  /** Keyed by the host's address as ws://host:port/ws. */
+  /** Keyed by the host's address as ws://host:port/ws. Before 0.4 (the terminal client still uses it). */
   hosts: Record<string, HostEntry>;
   /** The host `huddle connect` uses when none is given: the last one joined. */
   defaultHost?: string;
+  hub?: HubEntry;
 }
 
 export function configDir(): string {
@@ -71,6 +88,51 @@ export function forgetHost(address: string): void {
   delete config.hosts[address];
   if (config.defaultHost === address) config.defaultHost = Object.keys(config.hosts)[0];
   saveConfig(config);
+}
+
+/**
+ * The hub entry, carried over from the 0.3.x host entry the first time (client 0006 decision 4):
+ * the same address and token (hub 0001 decision 6); the old copy is matched to its project later.
+ */
+export function loadHub(): HubEntry | null {
+  const config = loadConfig();
+  if (config.hub) return config.hub;
+  const address = config.defaultHost;
+  const entry = address ? config.hosts[address] : undefined;
+  if (!address || !entry) return null;
+  config.hub = { address, token: entry.token, name: entry.name, projects: {}, ...(entry.dir ? { legacyDir: entry.dir, place: dirname(entry.dir) } : {}) };
+  saveConfig(config);
+  return config.hub;
+}
+
+export function saveHub(hub: HubEntry): void {
+  const config = loadConfig();
+  config.hub = hub;
+  saveConfig(config);
+}
+
+export function updateHub(change: (hub: HubEntry) => void): HubEntry | null {
+  const config = loadConfig();
+  if (!config.hub) return null;
+  change(config.hub);
+  saveConfig(config);
+  return config.hub;
+}
+
+/** Signed out of the hub (revoked, replaced, or leaving): the old host entry goes too, so it isn't carried over again. */
+export function forgetHub(): void {
+  const config = loadConfig();
+  if (config.hub && config.hosts[config.hub.address]) delete config.hosts[config.hub.address];
+  if (config.defaultHost === config.hub?.address) delete config.defaultHost;
+  delete config.hub;
+  saveConfig(config);
+}
+
+/** ws://host:port/ws and a project → ws://host:port/p/<id>/ws (hub 0001 decision 10). */
+export function projectAddress(hubAddress: string, path: string): string {
+  const u = new URL(hubAddress);
+  u.pathname = path;
+  return u.toString();
 }
 
 export const DEFAULT_PORT = 7420;

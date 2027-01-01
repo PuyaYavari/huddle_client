@@ -88,8 +88,8 @@ export function FolderStep({ snap }: { snap: Snapshot }) {
     <div className="setup">
       <h1>Where should your copy of {codebase} go?</h1>
       <p className="muted">
-        Huddle keeps your own copy of the project, fetched from the host. You read the docs, run things and try changes in it; you send changes from the app, so the copy
-        doesn't commit or push.
+        Huddle keeps your own copy of the project, fetched from the hub. You read the docs, run things and try changes in it; you send changes from the app, so the copy
+        doesn't commit or push. Other projects you open later go in the same place, each in its own folder.
       </p>
       <div className="card stack">
         <div className="row" style={{ flexWrap: "nowrap" }}>
