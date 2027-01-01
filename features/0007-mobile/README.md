@@ -1,6 +1,6 @@
 # Mobile
 
-**Status:** In progress (Puya; agreed 2027-01-01; broken down from product 0005 on 2027-01-01) · **Project:** client (`client/`)
+**Status:** Done (2027-01-01; confirmed by Puya on the phone); agreed 2027-01-01; broken down from product 0005 on 2027-01-01) · **Project:** client (`client/`)
 **Related:** hub 0002 Phones, host 0008 PC-only work
 **Product feature:** [0005 Mobile app](../../../features/0005-mobile-app/README.md)
 
