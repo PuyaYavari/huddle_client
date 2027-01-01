@@ -4,6 +4,7 @@
 import { useState } from "react";
 import type { Snapshot } from "../../../shared/api";
 import { api } from "../api";
+import { PhoneCard, ThisPhoneCard } from "./Devices";
 
 export function SettingsPage({ snap }: { snap: Snapshot }) {
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -11,9 +12,29 @@ export function SettingsPage({ snap }: { snap: Snapshot }) {
   const s = snap.session;
   const local = snap.copy.state === "local";
   const project = snap.hub?.current ? (snap.hub.projects.find((p) => p.id === snap.hub!.current)?.name ?? snap.hub.current) : null;
+  if (snap.platform === "phone")
+    return (
+      <div className="stack">
+        <ThisPhoneCard snap={snap} />
+        <div className="card stack">
+          <h2>Look</h2>
+          <div className="row" role="radiogroup" aria-label="Theme">
+            {(["system", "light", "dark"] as const).map((t) => (
+              <label key={t} className="row">
+                <input type="radio" name="theme" checked={snap.settings.theme === t} onChange={() => void api().setSettings({ theme: t })} />
+                {t === "system" ? "Follow the phone" : t === "light" ? "Light" : "Dark"}
+              </label>
+            ))}
+          </div>
+          <p className="muted small">Version {snap.appVersion}: updates itself when you open it.</p>
+        </div>
+      </div>
+    );
   return (
     <div className="stack">
       <h1>Settings</h1>
+
+      {snap.hub?.person && <PhoneCard hub={snap.hub} />}
 
       {s && (
       <>

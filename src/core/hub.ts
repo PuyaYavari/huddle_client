@@ -8,6 +8,8 @@ import { WebSocket } from "ws";
 import { CLIENT_VERSION, type Auth } from "./connection.js";
 
 export type HubWelcome = Extract<HubMessage, { type: "hub.welcome" }>;
+/** A token, an invite code, or (a phone's first sign-in) a pairing code from the person's PC app (hub 0002). */
+export type HubAuth = Auth | { pair: string };
 export type HubRefused = Extract<HubMessage, { type: "refused" }>;
 
 export interface HubConnectionEvents {
@@ -30,8 +32,8 @@ export class HubConnection extends EventEmitter<HubConnectionEvents> {
 
   constructor(
     readonly address: string,
-    private auth: Auth,
-    private readonly opts: { pingMs?: number; deadAfterMs?: number; maxRetryMs?: number } = {},
+    private auth: HubAuth,
+    private readonly opts: { pingMs?: number; deadAfterMs?: number; maxRetryMs?: number; clientName?: string } = {},
   ) {
     super();
   }
@@ -68,8 +70,13 @@ export class HubConnection extends EventEmitter<HubConnectionEvents> {
     this.ws = ws;
     ws.on("open", () => {
       this.lastSeen = Date.now();
-      const client = { name: "huddle-app", version: CLIENT_VERSION };
-      const first = "token" in this.auth ? { type: "hello", version: PROTOCOL_VERSION, token: this.auth.token, client } : { type: "join", version: PROTOCOL_VERSION, code: this.auth.code, client };
+      const client = { name: this.opts.clientName ?? "huddle-app", version: CLIENT_VERSION };
+      const first =
+        "token" in this.auth
+          ? { type: "hello", version: PROTOCOL_VERSION, token: this.auth.token, client }
+          : "pair" in this.auth
+            ? { type: "pair", version: PROTOCOL_VERSION, code: this.auth.pair, client }
+            : { type: "join", version: PROTOCOL_VERSION, code: this.auth.code, client };
       ws.send(JSON.stringify({ id: newId(), ...first }));
       this.pinger = setInterval(() => this.beat(), this.opts.pingMs ?? 15_000);
     });

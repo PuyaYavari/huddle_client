@@ -65,6 +65,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   private starting: StartingState | null = null;
   /** Times the open project was reopened after its host closed the connection (role changed): no loops. */
   private reopened = 0;
+  /** While the phone has the connection: asks the hub what waits for this PC (client 0007 decision 8). */
+  private pcPoll: NodeJS.Timeout | null = null;
 
   // ---- the open project ----
   private conn: Connection | null = null;
@@ -94,6 +96,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   }
 
   stop(): void {
+    this.stopPcPoll();
     this.conn?.stop();
     this.hub?.stop();
   }
@@ -110,6 +113,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
             : "client";
     return {
       phase,
+      platform: "pc",
+      phone: null,
       hub: this.hubState,
       starting: this.starting,
       mustUpdate: this.mustUpdate,
@@ -176,8 +181,13 @@ export class ClientService extends EventEmitter<ServiceEvents> {
         projects: w.projects,
         view: w.person.hubOwner ? (this.hubState?.view ?? null) : null,
         newApp: w.app && w.app.version !== this.appVersion ? w.app.version : null,
+        devices: w.devices ?? [],
+        phones: w.phones ?? null,
       };
       delete this.hubState.retryInMs;
+      delete this.hubState.elsewhere;
+      delete this.hubState.pcWaiting;
+      this.stopPcPoll();
       this.refreshDrafts();
       if (w.app && w.app.version !== this.appVersion && this.entry) this.emit("updateSource", { host: address, token: this.entry.token });
       // Reconnected with a project open: its own connection carries on. Otherwise the last one opens (decision 10);
@@ -216,6 +226,14 @@ export class ClientService extends EventEmitter<ServiceEvents> {
         this.setupError = r.message;
         return this.changed();
       }
+      if (r.elsewhere) {
+        // In use on the phone (hub 0002 decision 5): the project closes; "Use here" takes it back and reopens it.
+        const current = this.hubState?.current ?? null;
+        this.closeProject();
+        this.hubState = { ...(this.hubState ?? this.emptyHubState(address)), connection: "refused", refusedMessage: r.message, elsewhere: r.elsewhere, current };
+        this.startPcPoll(address);
+        return this.changed();
+      }
       // E.g. a second window signed in with the same token: this one stays put, not reconnecting.
       this.hubState = { ...(this.hubState ?? this.emptyHubState(address)), connection: "refused", refusedMessage: r.message };
       this.changed();
@@ -225,7 +243,69 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   }
 
   private emptyHubState(address: string): HubState {
-    return { address, connection: "connecting", person: null, projects: [], drafts: [], view: null, current: null, notice: null, newApp: null };
+    return { address, connection: "connecting", person: null, projects: [], drafts: [], view: null, current: null, notice: null, newApp: null, devices: [], phones: null };
+  }
+
+  /** What waits for this PC while the phone is connected: asked of the hub every 20 s without taking the connection. */
+  private startPcPoll(address: string): void {
+    this.stopPcPoll();
+    const url = address.replace(/^ws/, "http").replace(/\/ws$/, "/api/cards");
+    const poll = async () => {
+      if (!this.entry || !this.hubState?.elsewhere) return;
+      try {
+        const r = await fetch(url, { headers: { Authorization: `Bearer ${this.entry.token}` } });
+        if (!r.ok) return;
+        const { projects } = (await r.json()) as { projects: ProjectCard[] };
+        if (!this.hubState?.elsewhere) return;
+        this.hubState = {
+          ...this.hubState,
+          pcWaiting: projects.filter((p) => p.waitingForPc).map((p) => ({ projectId: p.id, name: p.name, count: p.waitingForPc! })),
+        };
+        this.changed();
+      } catch {
+        // the hub is away: the next poll tries again
+      }
+    };
+    void poll();
+    this.pcPoll = setInterval(() => void poll(), 20_000);
+  }
+
+  private stopPcPoll(): void {
+    if (this.pcPoll) clearInterval(this.pcPoll);
+    this.pcPoll = null;
+  }
+
+  /** Takes the connection back from the phone (hub 0002 decision 5): signs in again and reopens the project. */
+  useHere(): void {
+    if (!this.entry || !this.hubState?.elsewhere) return;
+    const current = this.hubState.current;
+    if (current) this.entry = updateHub((e) => (e.last = current)) ?? this.entry;
+    this.stopPcPoll();
+    this.connectHub(this.entry.address, { token: this.entry.token });
+  }
+
+  /** A pairing code for the person's phone (hub 0002 decision 2). */
+  async pairPhone(): Promise<{ code: string; url: string | null; expiresAt: string } | { error: string }> {
+    if (!this.hub) return { error: "not signed in to a hub" };
+    try {
+      const r = await this.hub.request({ type: "hub.pair.create" });
+      if (r.type !== "hub.pair") return { error: "the hub didn't make a code" };
+      return { code: r.code, url: r.url, expiresAt: r.expiresAt };
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  }
+
+  /** Signs out this person's phone (or this PC). */
+  async removeDevice(kind: "pc" | "phone"): Promise<string | null> {
+    if (!this.hub) return "not signed in to a hub";
+    try {
+      await this.hub.request({ type: "hub.device.revoke", kind });
+      if (kind === "pc") this.leaveHost();
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
   }
 
   private hubMessage(m: HubMessage): void {
@@ -247,6 +327,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
         const p = m.view.projects.find((x) => x.id === this.starting!.projectId);
         if (p?.error) this.starting = { ...this.starting, log: p.error };
       }
+    } else if (m.type === "hub.devices") {
+      this.hubState = { ...this.hubState, devices: m.devices };
     } else if (m.type === "app.available" && this.entry) {
       if (m.version !== this.appVersion) this.hubState = { ...this.hubState, newApp: m.version };
       this.emit("updateSource", { host: this.entry.address, token: this.entry.token });
@@ -543,6 +625,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
 
   /** Signs out of the hub on this computer. */
   leaveHost(): void {
+    this.stopPcPoll();
     forgetHub();
     this.entry = null;
     this.closeProject();

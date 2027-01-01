@@ -1,7 +1,7 @@
 // The narrow bridge between the app's window and its main process (client 0004 "Design"): the
 // window gets snapshots of the state and may call only these actions. Types only, no code, so
 // both the Node side and the browser side can import it.
-import type { ClientMessage, HostMessage, HubClientMessage, HubMessage, HubView, ProjectCard, WithoutId } from "@huddle/protocol";
+import type { ClientMessage, DeviceInfo, HostMessage, HubClientMessage, HubMessage, HubView, PhonesSetup, ProjectCard, WithoutId } from "@huddle/protocol";
 import type { Draft, SessionState } from "../core/session.js";
 import type { ToolCheck } from "../core/requires.js";
 
@@ -48,6 +48,28 @@ export interface HubState {
   notice: string | null;
   /** A newer desktop app the hub serves, if any. */
   newApp: string | null;
+  /** Signed in on the person's other device, which has the connection now (hub 0002 decision 5): "Use here" takes it back. */
+  elsewhere?: "pc" | "phone";
+  /** While `elsewhere`: what waits for this PC, per project (client 0007 decision 8). */
+  pcWaiting?: { projectId: string; name: string; count: number }[];
+  /** This person's PC and phone sign-ins (hub 0002). */
+  devices: DeviceInfo[];
+  /** Whether phones can reach the hub (the QR needs it). */
+  phones: PhonesSetup | null;
+}
+
+/** The phone's own state (client 0007). */
+export interface PhoneState {
+  /** locked: the fingerprint is asked; pairing: a code from the URL is being redeemed; unpaired: no sign-in yet. */
+  lock: "locked" | "open" | "unpaired" | "pairing";
+  /** Why unlocking or pairing failed. */
+  error: string | null;
+  /** Notification permission: default (not asked), granted, denied, or unsupported. */
+  notifications: "default" | "granted" | "denied" | "unsupported";
+  /** Whether the app runs installed (home screen) or in a browser tab. */
+  installed: boolean;
+  /** Where a tapped notification leads (client 0007 decision 4); `at` changes with each tap. */
+  open: { section: "questions" | "planning" | "owner"; topicId?: number; at: number } | null;
 }
 
 /** A project being opened: its host wakes up (decision 2), or it couldn't. */
@@ -69,6 +91,10 @@ export interface Snapshot {
    * wakes up (or failed to); folder: the place for the copy is asked; client: a project is open.
    */
   phase: "setup" | "picker" | "starting" | "folder" | "client";
+  /** The desktop app or the phone app (client 0007). */
+  platform: "pc" | "phone";
+  /** The phone's lock and notifications; null on the PC. */
+  phone: PhoneState | null;
   hub: HubState | null;
   starting: StartingState | null;
   /** The hub speaks a newer protocol: only the update is left. */
@@ -114,7 +140,8 @@ export type HubOwnerRequest = WithoutId<
         | "hub.person.remove"
         | "hub.person.revoke"
         | "hub.access.set"
-        | "hub.activity";
+        | "hub.activity"
+        | "hub.device.revoke";
     }
   >
 >;
@@ -149,6 +176,18 @@ export interface HuddleApi {
   /** Closes the open project and shows the picker. */
   showPicker(): Promise<void>;
   hubRequest(message: HubOwnerRequest): Promise<HubMessage | { error: string }>;
+
+  // the other device (client 0007)
+  /** Takes the connection back from the person's other device (hub 0002 decision 5). */
+  useHere(): Promise<void>;
+  /** A pairing code for a phone (PC only): the QR's address, the code and its expiry. */
+  pairPhone(): Promise<{ code: string; url: string | null; expiresAt: string } | { error: string }>;
+  /** Signs out this person's PC or phone. */
+  removeDevice(kind: "pc" | "phone"): Promise<string | null>;
+  /** Phone only: asks for the fingerprint or screen lock again. */
+  unlock?(): Promise<void>;
+  /** Phone only: asks for notification permission and subscribes. */
+  enableNotifications?(): Promise<void>;
 
   // questions (decision 1)
   requestBatch(): Promise<void>;
@@ -216,6 +255,9 @@ export const CALLS = [
   "openProject",
   "showPicker",
   "hubRequest",
+  "useHere",
+  "pairPhone",
+  "removeDevice",
   "requestBatch",
   "setDraft",
   "submit",
@@ -241,5 +283,5 @@ export const CALLS = [
   "downloadUpdate",
   "installUpdate",
   "copyText",
-] as const satisfies readonly Exclude<keyof HuddleApi, "onSnapshot">[];
+] as const satisfies readonly Exclude<keyof HuddleApi, "onSnapshot" | "unlock" | "enableNotifications">[];
 export type CallName = (typeof CALLS)[number];

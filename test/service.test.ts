@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 import { Desk } from "../../host/server/dist/desk.js";
 import { Host } from "../../host/server/dist/host.js";
 import { Store } from "../../host/server/dist/store.js";
@@ -200,3 +201,40 @@ describe("the app's service with the hub (client 0006)", () => {
   }, 30_000);
 });
 
+describe("the PC and the phone (client 0007)", () => {
+  it("pairs a phone, shows 'in use on your phone' with what waits for the PC, and takes it back with Use here", async () => {
+    const s = service();
+    await s.join({ host: `127.0.0.1:${port}`, code: invite("Adrian", [{ projectId: "game", role: "developer" }]) });
+    await until(() => s.snapshot().hub?.connection === "connected");
+    expect(s.snapshot().hub!.devices.map((d) => [d.kind, d.online])).toEqual([["pc", true]]);
+    await s.openProject("game");
+    await until(() => s.snapshot().phase === "folder");
+
+    const pair = await s.pairPhone();
+    if ("error" in pair) throw new Error(pair.error);
+    expect(pair.code).toBeTruthy();
+    // The phone pairs: the PC's connection goes to it.
+    const phone = new WebSocket(address);
+    await new Promise((r) => phone.once("open", r));
+    phone.send(JSON.stringify({ id: "p1", type: "pair", version: "2.1", code: pair.code, client: { name: "Pixel", version: "0.5.0" } }));
+    await until(() => s.snapshot().hub?.elsewhere === "phone");
+    expect(s.snapshot().session).toBeNull();
+    expect(s.snapshot().hub!.current).toBe("game");
+    // What waits for this PC comes from the hub without taking the connection back.
+    const item = { kind: "question" as const, title: "Try it", reason: "run the game", since: new Date().toISOString(), yours: true };
+    (hub.process("game") as InProcessProject).host!.setWaitingForPc(() => [item, item]);
+    await until(() => (s.snapshot().hub!.pcWaiting ?? []).length > 0, 25_000);
+    expect(s.snapshot().hub!.pcWaiting).toEqual([{ projectId: "game", name: "Game", count: 2 }]);
+
+    const phoneClosed = new Promise((r) => phone.once("close", r));
+    s.useHere();
+    await phoneClosed;
+    await until(() => s.snapshot().hub?.connection === "connected" && s.snapshot().phase === "folder");
+    expect(s.snapshot().hub!.elsewhere).toBeUndefined();
+    expect(s.snapshot().hub!.current).toBe("game");
+    expect(s.snapshot().hub!.devices.map((d) => d.kind)).toEqual(["pc", "phone"]);
+
+    expect(await s.removeDevice("phone")).toBeNull();
+    await until(() => s.snapshot().hub!.devices.length === 1);
+  }, 40_000);
+});

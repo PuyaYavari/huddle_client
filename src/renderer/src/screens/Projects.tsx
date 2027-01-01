@@ -51,6 +51,7 @@ export function Picker({ hub, openHub }: { hub: HubState; openHub?: () => void }
               {STATE_TEXT[p.state]}
             </div>
             {hub.drafts.includes(p.id) && <div className="small muted">Unsent answers</div>}
+            {p.waitingForPc ? <div className="small">{p.waitingForPc} waiting for your PC</div> : null}
           </button>
         ))}
       </div>

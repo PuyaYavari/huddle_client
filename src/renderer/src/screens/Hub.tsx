@@ -7,6 +7,7 @@ import type { HubMessage, HubView } from "@huddle/protocol";
 import { inviteMessage } from "../../../core/invite";
 import type { HubOwnerRequest, HubState } from "../../../shared/api";
 import { api } from "../api";
+import { DeviceList } from "./Devices";
 
 type Tab = "projects" | "users" | "access" | "activity";
 type Role = "owner" | "developer";
@@ -288,7 +289,7 @@ function Users({ view, address }: { view: HubView; address: string }) {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Device</th>
+              <th>Devices</th>
               <th>Last seen</th>
               <th />
             </tr>
@@ -300,12 +301,25 @@ function Users({ view, address }: { view: HubView; address: string }) {
                   <span className={`dot ${p.online ? "ok" : ""}`} />
                   {p.name} {p.hubOwner && <span className="pill">hub owner</span>} {p.online && <span className="muted small">online</span>}
                 </td>
-                <td className="small">{p.device ?? "—"}</td>
+                <td className="small">
+                  {p.devices ? (
+                    <DeviceList
+                      personId={p.id}
+                      devices={p.devices}
+                      onRevoke={(personId, kind) =>
+                        confirm(`Sign out ${p.name}'s ${kind === "pc" ? "PC" : "phone"}? ${kind === "pc" ? "They need a new invite to come back on it." : "They can pair it again from their PC."}`) &&
+                        void ask({ type: "hub.device.revoke", personId, kind }, setError)
+                      }
+                    />
+                  ) : (
+                    (p.device ?? "—")
+                  )}
+                </td>
                 <td className="small">{p.lastSeen ? new Date(p.lastSeen).toLocaleString() : "never"}</td>
                 <td>
                   {!p.hubOwner && (
                     <div className="row">
-                      <button onClick={() => confirm(`Sign out ${p.name}'s device? They need a new invite to come back.`) && void ask({ type: "hub.person.revoke", personId: p.id }, setError)}>
+                      <button onClick={() => confirm(`Sign out all of ${p.name}'s devices? They need a new invite to come back.`) && void ask({ type: "hub.person.revoke", personId: p.id }, setError)}>
                         Sign out
                       </button>
                       <button className="danger" onClick={() => confirm(`Remove ${p.name} from the hub and every project?`) && void ask({ type: "hub.person.remove", personId: p.id }, setError)}>

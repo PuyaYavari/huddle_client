@@ -3,11 +3,14 @@
 // project is open, "Starting X…" while its host wakes up (decision 2), the project's sections
 // (Questions, Commands, Changes, Messages, Progress, Planning, Owner), the Hub section for the
 // hub owner, banners for what's waiting, and a status bar (client 0004 decision 12). Settings is
-// a page opened from the status bar (decision 8).
+// a page opened from the status bar (decision 8). On a phone (client 0007) the same screens sit
+// behind a menu drawer, without Commands and Changes (they need the PC), with the lock before
+// anything shows and "Waiting for your PC" on top of Questions.
 import { useEffect, useState } from "react";
 import type { Snapshot } from "../../shared/api";
 import { api, useSnapshot } from "./api";
 import { Changes } from "./screens/Changes";
+import { InUseElsewhere, PcWaitedBanner, WaitingForPcCard } from "./screens/Devices";
 import { Commands } from "./screens/Commands";
 import { Hub } from "./screens/Hub";
 import { Messages } from "./screens/Messages";
@@ -26,7 +29,9 @@ const PROJECT_SECTIONS: Section[] = ["questions", "commands", "changes", "messag
 export function App() {
   const snap = useSnapshot();
   if (!snap) return <div className="empty">Starting…</div>;
+  if (snap.phone && snap.phone.lock !== "open") return <PhoneGate snap={snap} />;
   if (snap.mustUpdate || snap.session?.update.required) return <UpdateRequired snap={snap} />;
+  if (snap.hub?.elsewhere) return <InUseElsewhere snap={snap} />;
   if (snap.phase === "setup") return <Setup snap={snap} />;
   if (snap.phase === "folder") return <FolderStep snap={snap} />;
   return <Shell snap={snap} />;
@@ -40,6 +45,12 @@ function Shell({ snap }: { snap: Snapshot }) {
   const running = s?.commands.some((c) => c.phase === "preparing" || c.phase === "running" || c.phase === "sending") ?? false;
   const isOwner = s?.me?.role === "owner";
   const hubOwner = hub.person?.hubOwner === true;
+  const phone = snap.platform === "phone";
+  const [drawer, setDrawer] = useState(false);
+  const go = (to: Section) => {
+    setSection(to);
+    setDrawer(false);
+  };
 
   // Opening or closing a project moves to its first section or back to the picker.
   useEffect(() => {
@@ -57,8 +68,12 @@ function Shell({ snap }: { snap: Snapshot }) {
   const nav: { id: Section; label: string; count?: number; warn?: boolean }[] = s
     ? [
         { id: "questions", label: "Questions", count: (s.batch ? s.batch.questions.length : s.waiting.count) + s.collisions.length, warn: s.collisions.length > 0 },
-        { id: "commands", label: "Commands", count: asking.length || (running ? 1 : 0), warn: asking.length > 0 },
-        { id: "changes", label: "Changes" },
+        ...(phone
+          ? []
+          : [
+              { id: "commands" as Section, label: "Commands", count: asking.length || (running ? 1 : 0), warn: asking.length > 0 },
+              { id: "changes" as Section, label: "Changes" },
+            ]),
         { id: "messages", label: "Messages" },
         { id: "progress", label: "Progress" },
         { id: "planning", label: "Planning", count: isOwner ? Object.values(s.planning.unread).reduce((a, b) => a + b, 0) : 0 },
@@ -66,19 +81,43 @@ function Shell({ snap }: { snap: Snapshot }) {
       ]
     : [{ id: "projects", label: "Projects" }];
   if (hubOwner) nav.push({ id: "hub", label: "Hub" });
+  if (phone) nav.push({ id: "settings", label: "Settings" });
+  const pcWaiting = s?.status?.waitingForPc ?? [];
+  const navCount = nav.reduce((n, x) => n + (x.warn ? (x.count ?? 0) : 0), 0) + (phone ? pcWaiting.length : 0);
+  const title = nav.find((n) => n.id === section)?.label ?? "Huddle";
 
   const inProject = PROJECT_SECTIONS.includes(section) || section === "projects";
   return (
-    <div className="shell">
+    <div className={`shell ${phone ? "phone" : ""} ${drawer ? "drawer-open" : ""}`}>
+      {phone && (
+        <header className="topbar">
+          <button className="menu-button" aria-label="Menu" aria-expanded={drawer} onClick={() => setDrawer(!drawer)}>
+            ☰{navCount ? <span className="badge warn">{navCount}</span> : null}
+          </button>
+          <span className="topbar-title">{title}</span>
+        </header>
+      )}
       <div className="banners">
-        {s && <Banners snap={snap} go={setSection} />}
-        {(hub.newApp ?? s?.update.version) && <UpdateBanner snap={snap} />}
+        {s && <Banners snap={snap} go={go} />}
+        {!phone && s && <PcWaitedBanner items={pcWaiting} go={go} />}
+        {phone && snap.phone?.notifications === "default" && (
+          // Right after pairing (client 0007 decision 7): browsers ask only after a tap, so a banner until answered.
+          <div className="banner info">
+            <div className="grow">Huddle can tell you when questions wait for you or something needs your PC.</div>
+            <button className="primary" onClick={() => void api().enableNotifications?.()}>
+              Turn on notifications
+            </button>
+          </div>
+        )}
+        {!phone && (hub.newApp ?? s?.update.version) && <UpdateBanner snap={snap} />}
       </div>
+      {phone && drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
       <nav className="sidebar" aria-label="Sections">
         <Switcher hub={hub} current={hub.current} />
         {nav.map((n) => (
-          <button key={n.id} className={`nav ${section === n.id ? "active" : ""} ${n.id === "hub" ? "nav-hub" : ""}`} onClick={() => setSection(n.id)}>
+          <button key={n.id} className={`nav ${section === n.id ? "active" : ""} ${n.id === "hub" ? "nav-hub" : ""}`} onClick={() => go(n.id)}>
             {n.label}
+            {n.id === "questions" && phone && pcWaiting.length ? <span className="badge" title="Waiting for your PC">{pcWaiting.length} PC</span> : null}
             {n.count ? <span className={`badge ${n.warn ? "warn" : ""}`}>{n.count}</span> : null}
           </button>
         ))}
@@ -90,9 +129,14 @@ function Shell({ snap }: { snap: Snapshot }) {
         {inProject && snap.phase === "starting" && <Starting snap={snap} />}
         {s && (
           <>
-            {section === "questions" && <Questions s={s} />}
-            {section === "commands" && <Commands s={s} />}
-            {section === "changes" && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
+            {section === "questions" && (
+              <>
+                {phone && <WaitingForPcCard items={pcWaiting} />}
+                <Questions s={s} />
+              </>
+            )}
+            {section === "commands" && !phone && <Commands s={s} />}
+            {section === "changes" && !phone && <Changes s={s} folder={snap.folder} local={snap.copy.state === "local"} />}
             {section === "messages" && <Messages s={s} />}
             {section === "progress" && (
               <Progress
@@ -108,7 +152,44 @@ function Shell({ snap }: { snap: Snapshot }) {
           </>
         )}
       </main>
-      <StatusBar snap={snap} openSettings={() => setSection("settings")} />
+      {!phone && <StatusBar snap={snap} openSettings={() => setSection("settings")} />}
+    </div>
+  );
+}
+
+/** The phone before anything shows (client 0007 decisions 3, 6): the fingerprint, pairing, or how to pair. */
+function PhoneGate({ snap }: { snap: Snapshot }) {
+  const p = snap.phone!;
+  return (
+    <div className="setup phone-gate">
+      <h1>Huddle</h1>
+      {p.lock === "locked" && (
+        <>
+          <p className="muted">Unlock with your fingerprint or screen lock.</p>
+          <div className="row" style={{ marginTop: 14 }}>
+            <button className="primary" onClick={() => void api().unlock?.()}>
+              Unlock
+            </button>
+          </div>
+        </>
+      )}
+      {p.lock === "pairing" && (
+        <>
+          <p className="muted">Pairing this phone…</p>
+          <div className="progress-line" aria-label="Pairing" />
+        </>
+      )}
+      {p.lock === "unpaired" && (
+        <>
+          <p>To use Huddle here, pair this phone from Huddle on your PC:</p>
+          <ol>
+            <li>On your PC, open Settings → Phone → Add a phone.</li>
+            <li>Scan the QR code with this phone's camera.</li>
+          </ol>
+          <p className="muted small">It's only needed once; after that, open Huddle from your home screen.</p>
+        </>
+      )}
+      {p.error && <div className="error">{p.error}</div>}
     </div>
   );
 }

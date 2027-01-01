@@ -13,7 +13,7 @@ import {
 } from "@huddle/protocol";
 import { WebSocket } from "ws";
 
-export const CLIENT_VERSION = "0.4.0";
+export const CLIENT_VERSION = "0.5.0";
 
 export type Auth = { token: string } | { code: string };
 type Welcome = Extract<HostMessage, { type: "welcome" }>;
@@ -41,12 +41,15 @@ export interface ConnectionOptions {
   maxRetryMs?: number;
   /** Headers for the WebSocket upgrade: behind the hub, `Authorization: Bearer <hub token>` (client 0006). */
   headers?: Record<string, string>;
+  /** The address for each attempt, e.g. with a fresh single-use ticket (a browser can't send headers; hub 0002). */
+  resolveAddress?: () => Promise<string>;
   /** Answers to the host's state queries; "client" is built in. */
   stateHandlers?: Record<string, () => Promise<Record<string, unknown>> | Record<string, unknown>>;
 }
 
 export class Connection extends EventEmitter<ConnectionEvents> {
-  private readonly opts: Required<Omit<ConnectionOptions, "auth" | "stateHandlers" | "headers">>;
+  private readonly opts: Required<Omit<ConnectionOptions, "auth" | "stateHandlers" | "headers" | "resolveAddress">>;
+  private readonly resolveAddress: (() => Promise<string>) | undefined;
   private readonly headers: Record<string, string> | undefined;
   /** The HTTP status when the upgrade itself was refused (the hub: 401, 403, 404, 503). */
   private httpStatus: number | undefined;
@@ -65,6 +68,7 @@ export class Connection extends EventEmitter<ConnectionEvents> {
     super();
     this.auth = options.auth;
     this.headers = options.headers;
+    this.resolveAddress = options.resolveAddress;
     this.opts = {
       address: options.address,
       pingMs: options.pingMs ?? 15_000,
@@ -72,7 +76,13 @@ export class Connection extends EventEmitter<ConnectionEvents> {
       maxRetryMs: options.maxRetryMs ?? 30_000,
     };
     this.stateHandlers = {
-      client: () => ({ name: "huddle-client", version: CLIENT_VERSION, protocol: PROTOCOL_VERSION, platform: platform(), node: process.version }),
+      client: () => ({
+        name: "huddle-client",
+        version: CLIENT_VERSION,
+        protocol: PROTOCOL_VERSION,
+        platform: platform(),
+        node: typeof process !== "undefined" && process.version ? process.version : "browser",
+      }),
       ...options.stateHandlers,
     };
   }
@@ -110,7 +120,24 @@ export class Connection extends EventEmitter<ConnectionEvents> {
   }
 
   private open(): void {
-    const ws = new WebSocket(this.opts.address, { handshakeTimeout: 10_000, ...(this.headers ? { headers: this.headers } : {}) });
+    if (!this.resolveAddress) return this.openAt(this.opts.address);
+    this.resolveAddress().then(
+      (address) => {
+        if (!this.stopped) this.openAt(address);
+      },
+      (e: Error) => {
+        // Couldn't get an address (the hub is away): retry like a dropped connection.
+        if (this.stopped) return;
+        const retryInMs = Math.min(1000 * 2 ** this.retries, this.opts.maxRetryMs);
+        this.retries++;
+        this.emit("disconnected", { retryInMs, reason: e.message });
+        this.retryTimer = setTimeout(() => this.open(), retryInMs);
+      },
+    );
+  }
+
+  private openAt(address: string): void {
+    const ws = new WebSocket(address, { handshakeTimeout: 10_000, ...(this.headers ? { headers: this.headers } : {}) });
     this.ws = ws;
     this.httpStatus = undefined;
     ws.on("open", () => {

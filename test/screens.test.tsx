@@ -16,6 +16,8 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
   const calls: Calls = [];
   const snap = (): Snapshot => ({
     phase: session ? "client" : "setup",
+    platform: "pc",
+    phone: null,
     hub: session
       ? {
           address: "ws://100.1.2.3:7420/ws",
@@ -27,6 +29,8 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
           current: "game",
           notice: null,
           newApp: null,
+          devices: [],
+          phones: null,
         }
       : null,
     starting: null,
@@ -623,6 +627,8 @@ function hubState(extra: Partial<HubState> = {}): HubState {
     current: null,
     notice: null,
     newApp: null,
+    devices: [],
+    phones: null,
     ...extra,
   };
 }
@@ -632,6 +638,8 @@ function hubApi(snapExtra: Partial<Snapshot>, reply: (m: { type: string }) => Hu
   const calls: Calls = [];
   const snap: Snapshot = {
     phase: "picker",
+    platform: "pc",
+    phone: null,
     hub: hubState(),
     starting: null,
     mustUpdate: false,
@@ -776,5 +784,59 @@ describe("the hub owner's Hub section (client 0006 decision 1)", () => {
     fireEvent.change(screen.getByLabelText("Adrian on Game"), { target: { value: "" } });
     await act(() => tick(10));
     expect(calls.find((c) => c.name === "hubRequest")!.args[0]).toEqual({ type: "hub.access.set", personId: 2, projectId: "game", role: null });
+  });
+});
+
+describe("the PC and the phone (client 0007)", () => {
+  it("shows 'in use on your phone' with what waits for this PC, and Use here", async () => {
+    const { api, calls } = hubApi({
+      hub: hubState({ connection: "refused", elsewhere: "phone", refusedMessage: "in use on your phone", pcWaiting: [{ projectId: "game", name: "Game", count: 2 }] }),
+    });
+    await show(api);
+    expect(screen.getByRole("heading", { name: "In use on your phone" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Waiting for this PC")).getByText("2 things wait for this PC")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use here" }));
+    expect(calls.some((c) => c.name === "useHere")).toBe(true);
+  });
+
+  it("adds a phone from Settings with a QR code and a countdown", async () => {
+    const base = hubApi({ hub: hubState({ phones: { url: "https://pc.tail.ts.net/", ready: true, hint: null } }) });
+    const api = new Proxy(base.api, {
+      get: (t, name: string) =>
+        name === "pairPhone"
+          ? () => Promise.resolve({ code: "ABCD-1234", url: "https://pc.tail.ts.net/m/#pair=ABCD-1234", expiresAt: new Date(Date.now() + 600_000).toISOString() })
+          : (t as unknown as Record<string, unknown>)[name],
+    });
+    await show(api);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const card = screen.getByLabelText("Phone");
+    fireEvent.click(within(card).getByRole("button", { name: "Add a phone" }));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 200));
+    });
+    expect(within(card).getByAltText("QR code to pair your phone")).toBeTruthy();
+    expect(within(card).getByText("ABCD-1234")).toBeTruthy();
+    expect(within(card).getByText(/Valid for (9:5\d|10:00), once/)).toBeTruthy();
+  });
+
+  it("on the phone: the drawer has no Commands or Changes, and Questions lists what waits for the PC", async () => {
+    const s = new Session(new FakeTransport());
+    s.welcomed({ type: "welcome", id: "w", developer: { name: "Adrian", role: "developer" }, status: { state: "running", online: [] } } as never);
+    s.handle({ type: "status", id: "s", state: "running", online: [], waitingForPc: [{ kind: "command", title: "run-game", reason: "try the pottery wheel", since: new Date().toISOString(), yours: true }] } as never);
+    const { api } = fakeApi(s, { platform: "phone", phone: { lock: "open", error: null, notifications: "default", installed: true, open: null } });
+    await show(api);
+    expect(screen.getByRole("button", { name: "Menu" })).toBeTruthy();
+    const nav = screen.getByRole("navigation", { name: "Sections" });
+    expect(within(nav).queryByRole("button", { name: /^Commands/ })).toBeNull();
+    expect(within(nav).queryByRole("button", { name: /^Changes/ })).toBeNull();
+    expect(within(screen.getByLabelText("Waiting for your PC")).getByText("run-game")).toBeTruthy();
+  });
+
+  it("on the phone: asks for the fingerprint before anything shows", async () => {
+    const { api, calls } = hubApi({ platform: "phone", phone: { lock: "locked", error: null, notifications: "default", installed: true, open: null } });
+    await show(api);
+    expect(screen.queryByRole("heading", { name: "Your projects" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    expect(calls.some((c) => c.name === "unlock")).toBe(true);
   });
 });

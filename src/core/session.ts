@@ -3,7 +3,7 @@
 // them, host 0001 decision 8), collisions, the lead's replies and notices. No UI code here.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WithoutId, ClientMessage } from "@huddle/protocol";
+import type { AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WaitingForPc, WithoutId, ClientMessage } from "@huddle/protocol";
 import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
 import { draftComplete, type Draft } from "./drafts.js";
@@ -11,7 +11,13 @@ import { describeMissing, type ToolCheck } from "./requires.js";
 export { describeDraft, draftComplete, type Draft } from "./drafts.js";
 import type { RunHandle, Workspace } from "./workspace.js";
 
-export type StatusBody = { state: "running" | "paused" | "shutting_down" | "stopping"; reason?: string; online: { name: string; role: Role }[] };
+export type StatusBody = {
+  state: "running" | "paused" | "shutting_down" | "stopping";
+  reason?: string;
+  online: { name: string; role: Role; device?: "pc" | "phone" }[];
+  /** What waits for this person's PC (host 0008 decision 6). */
+  waitingForPc?: WaitingForPc[];
+};
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
 export type CommandMsg = Extract<HostMessage, { type: "command" }>;
@@ -378,7 +384,7 @@ export class Session {
   handle(m: HostMessage): void {
     switch (m.type) {
       case "status":
-        return this.set({ status: { state: m.state, reason: m.reason, online: m.online } });
+        return this.set({ status: { state: m.state, reason: m.reason, online: m.online, ...(m.waitingForPc ? { waitingForPc: m.waitingForPc } : {}) } });
       case "waiting":
         return this.set({ waiting: { count: m.count, topics: m.topics } });
       case "batch":

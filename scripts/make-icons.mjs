@@ -78,4 +78,7 @@ writeFileSync("resources/icon.png", icon(256, "#2563eb"));
 writeFileSync("resources/tray.png", icon(32, "#2563eb"));
 writeFileSync("resources/tray-attention.png", icon(32, "#ea580c"));
 writeFileSync("resources/tray-offline.png", icon(32, "#6b7280"));
-console.log("icons written to resources/");
+// The phone app's home-screen icons (client 0007).
+writeFileSync("src/mobile/public/icon-192.png", icon(192, "#2563eb"));
+writeFileSync("src/mobile/public/icon-512.png", icon(512, "#2563eb"));
+console.log("icons written to resources/ and src/mobile/public/");
