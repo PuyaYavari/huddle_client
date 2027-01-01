@@ -1024,3 +1024,16 @@ describe("build jobs (client 0008 decision 7)", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 });
+
+describe("questions while building (client 0008 decision 8)", () => {
+  it("shows what's being built instead of an empty batch button", async () => {
+    const { s } = connected();
+    s.handle({ type: "status", id: "s", state: "running", online: [], agents: [{ agent: "builder", state: "working", feature: "mod/features/0008-offline-life/README.md", since: now, lastStep: { text: "ran gradlew test", at: new Date().toISOString() } }] } as never);
+    await show(fakeApi(s).api);
+    expect(screen.getByRole("heading", { name: "Building 0008 offline life" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Get next question batch" })).toBeNull();
+    // Questions waiting: the button is back.
+    await act(async () => s.handle({ type: "waiting", id: "w", count: 2, topics: 1 } as never));
+    expect(screen.getByRole("button", { name: "Get next question batch" })).toBeTruthy();
+  });
+});

@@ -8,6 +8,7 @@ import type { AnswerView, QuestionView } from "@huddle/protocol";
 import { describeDraft, draftComplete, type Draft } from "../../../core/drafts";
 import type { CollisionMsg, SessionState } from "../../../core/session";
 import { api } from "../api";
+import { agentText, featureLabel } from "./Agents";
 
 export function Questions({ s }: { s: SessionState }) {
   return (
@@ -24,6 +25,16 @@ export function Questions({ s }: { s: SessionState }) {
 
 function Idle({ s }: { s: SessionState }) {
   const connected = s.connection === "connected";
+  const builder = s.status?.agents?.find((a) => a.agent === "builder");
+  // While the builder works and nothing waits for this person, say so instead of offering an empty batch (client 0008 decision 8).
+  if (builder && !s.waiting.count)
+    return (
+      <div className="card empty">
+        <h2>Building{builder.feature ? ` ${featureLabel(builder.feature)}` : ""}</h2>
+        <p className="muted">{agentText(builder, Date.now())}</p>
+        <p className="muted small">New questions show up here when the agents have some for you.</p>
+      </div>
+    );
   return (
     <div className="card empty">
       <h2>{s.waiting.count ? `${s.waiting.count} question${s.waiting.count > 1 ? "s" : ""} waiting for you` : "No questions waiting"}</h2>

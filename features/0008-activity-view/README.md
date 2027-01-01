@@ -17,6 +17,7 @@ Show people what the agents are doing: always in the status bar, in a details pa
 | 5 | **Tray notices on the PC** for `built` and `stopped` come from the hub's notify, like the phone's pushes | Product decision 4 |
 | 6 | **"Thinking" after 20 seconds without a step**, with the time since the last step, worked out in the app | Product decision 8 |
 | 7 | **Build jobs say why they failed**: each job in Owner > Build jobs opens to the last 60 lines of its output (sent with the list, owners only); a failed job shows a one-line reason read from the output (failed unit tests by name, a game test's message, a compile error, a Windows shell error, else Gradle's "What went wrong"). App 0.6.1 | Added 2027-01-01: the owner saw failed jobs on the phone with no reason |
+| 8 | **Questions says "Building …" while the builder works and nothing waits for you**, with what it is doing, instead of the Get next question batch button; the button comes back when questions wait | Added 2027-01-01 at the owner's request: an empty batch button during a build looked like nothing was happening |
 
 ## Database
 No database changes.
@@ -27,6 +28,7 @@ No database changes.
 - Project cards show **Building** / **Lead working**, the switcher a small "building" / "lead working".
 - `hub.notice`: a Windows notification on the PC (click opens the project), the in-app notice on the phone.
 - The session keeps `status.agents`; `agents.get` is one of the requests the window may send.
+- Questions while building: `Idle` in `screens/Questions.tsx` (decision 8).
 - Build jobs: `screens/jobReason.ts` (`failureReason`) and the expandable jobs in `screens/Owner.tsx` (decision 7).
 - Tests: `test/jobReason.test.ts`, `test/screens.test.tsx` "build jobs" and "agent activity" (the line and "thinking", the panel for a developer and an owner, Progress, the card); `e2e/mobile.spec.ts` checks the phone's line and panel fit the screen.
 
