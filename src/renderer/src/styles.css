@@ -270,3 +270,9 @@ button.icon { padding: 0 6px; min-width: 0; }
 @keyframes progress-slide { from { left: -35%; } to { left: 100%; } }
 textarea.mono { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+/* A person's devices (Hub > Users): one per line, its sign-out next to it. */
+.devices { display: flex; flex-direction: column; gap: 4px; }
+.device { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; }
+.device .dot { margin-right: 0; }
+/* The small labels in the plan order ("plan") stay on one line. */
+.order button.item > .muted { white-space: nowrap; flex: none; }
