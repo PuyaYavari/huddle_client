@@ -23,13 +23,20 @@ The phone's app: a web app served by the hub, built from the same React componen
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+| 1 | **Drafts on the phone are kept in the browser's storage (IndexedDB) per project**, so they survive closing the app and stay on the phone (product decision 19). The core's draft code gets a storage interface: files on the PC, IndexedDB on the phone. Dropped: memory only | Recommended and chosen (2027-01-01) |
+| 2 | **A failed or cancelled fingerprint shows "Unlock" again, nothing else; a phone without biometrics or a screen lock can't pair** (it can't make the passkey), and pairing explains how to set a screen lock first. Dropped: using the app without a lock | Recommended and chosen (2027-01-01) |
+| 3 | **Tapping a notification opens the matching place after the fingerprint**: new questions → that project's Questions; needs your PC → Waiting for your PC; an approval → Owner > Approvals; a Planning reply → that topic; the project switches if needed. Dropped: always the start | Recommended and chosen (2027-01-01) |
+| 4 | **The "Waiting for your PC" list and the PC's banner come from the host's `waitingForPc` status field** | Follows host 0008 decision 6 |
+| 5 | **Same screens; the phone implements the same `window.huddle` API in the page.** The React screens already talk only to the `HuddleApi` bridge; the mobile build provides it in the browser (the hub and project connections over the browser's WebSocket, the Session with IndexedDB drafts; no Electron, fs or git). PC-only calls aren't offered and their sections are hidden. Dropped: separate mobile screens | Recommended and chosen (2027-01-01) |
+| 6 | **The drawer:** the switcher, Questions (with "Waiting for your PC" at the top), Messages, Progress, Planning, Owner, Hub (hub owner), Settings (notifications, this phone, sign out). Commands and Changes are hidden. Dropped: a separate "Waiting for your PC" section | Recommended and chosen (2027-01-01) |
+| 7 | **Notification permission is asked right after pairing**, with a short explanation ("Huddle tells you when questions wait for you or something needs your PC"), and again from Settings > Notifications if declined. Dropped: only from Settings | Recommended and chosen (2027-01-01) |
+| 8 | **The PC app's side:** Settings > Phone with "Add a phone" (the QR, the code as text, a 10-minute countdown) and the paired phone with Remove (revokes it alone); an "In use on your phone" screen with "Use here" filling the window while the phone is connected (the tray shows it too), **which also lists what waits for the PC**; a banner "N things waited for your PC" with links when the PC takes over; Hub > Users lists each person's PC and phone, and the hub owner can revoke either | Recommended and chosen (2027-01-01); Puya added that the "in use" screen tells what waits for the PC |
 
 ## Open questions
-- How the shared code is split (what the browser build can't use: Electron IPC, the file system, git) and where drafts are kept on the phone.
-- The phone's screens in detail, and what the drawer shows.
-- The lock's screen and what happens when the fingerprint fails or isn't set up. (Hub 0002 decision 3: the lock is checked only on the phone; the hub never sees the passkey.)
-- Asking for notification permission, and what tapping a notification opens.
-- The PC side: the "Add a phone" screen, the phone listed and revocable, the "in use on your phone" screen and the banner.
+None.
+
+## Database
+No database. On the phone: the sign-in, the passkey's id and drafts per project in the browser's storage (IndexedDB); on the PC the config gains nothing (the phone is listed from the hub).
 
 ## Commits
 | Commit | Date | Release | What |
