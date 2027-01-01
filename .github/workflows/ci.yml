@@ -1,0 +1,41 @@
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+env:
+  # The unit tests don't start Electron; the end-to-end tests run locally.
+  ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      # The client depends on the host and the hub by path (../host, ../hub), so all three are checked out side by side.
+      - uses: actions/checkout@v4
+        with:
+          path: client
+      - uses: actions/checkout@v4
+        with:
+          repository: PuyaYavari/huddle_host
+          path: host
+      - uses: actions/checkout@v4
+        with:
+          repository: PuyaYavari/huddle_hub
+          path: hub
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: git config --global user.name "CI" && git config --global user.email "ci@example.com"
+      - name: Build the host
+        working-directory: host
+        run: npm ci && npm run build
+      - name: Build the hub
+        working-directory: hub
+        run: npm ci && npx tsc -p .
+      - working-directory: client
+        run: npm ci
+      - working-directory: client
+        run: npm test
+      - name: Build the phone app
+        working-directory: client
+        run: npm run build:mobile

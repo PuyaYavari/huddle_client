@@ -150,7 +150,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     try {
       address = normalizeAddress(req.host);
     } catch {
-      this.setupError = `"${req.host}" isn't a hub address. Use its Tailscale name or IP, e.g. 100.82.74.117.`;
+      this.setupError = `"${req.host}" isn't a hub address. Use its Tailscale name or IP, e.g. 100.101.102.103.`;
       return this.changed();
     }
     this.connectHub(address, { code: req.code.trim().toUpperCase() });

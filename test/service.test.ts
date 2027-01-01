@@ -94,17 +94,17 @@ function invite(name: string, grants: { projectId: string; role: "owner" | "deve
 describe("the app's service with the hub (client 0006)", () => {
   it("joins, opens a project through the hub, asks the place once and uses it for the next project", async () => {
     const s = service();
-    await s.join({ host: `127.0.0.1:${port}`, code: invite("Adrian", [{ projectId: "game", role: "developer" }, { projectId: "tool", role: "owner" }]) });
+    await s.join({ host: `127.0.0.1:${port}`, code: invite("Bob", [{ projectId: "game", role: "developer" }, { projectId: "tool", role: "owner" }]) });
     await until(() => s.snapshot().phase === "picker" && s.snapshot().hub!.connection === "connected");
     expect(s.snapshot().hub!.projects.map((p) => [p.id, p.role, p.state])).toEqual([
       ["game", "developer", "asleep"],
       ["tool", "owner", "asleep"],
     ]);
-    expect(loadConfig().hub).toMatchObject({ address, name: "Adrian" });
+    expect(loadConfig().hub).toMatchObject({ address, name: "Bob" });
 
     await s.openProject("game");
     await until(() => s.snapshot().phase === "folder");
-    expect(s.snapshot().session!.me).toEqual({ name: "Adrian", role: "developer" });
+    expect(s.snapshot().session!.me).toEqual({ name: "Bob", role: "developer" });
     expect(s.snapshot().host).toBe(`ws://127.0.0.1:${port}/p/game/ws`);
     const place = tmp("place");
     expect(await s.chooseFolder(place)).toBeNull();
@@ -117,7 +117,7 @@ describe("the app's service with the hub (client 0006)", () => {
     await s.openProject("tool");
     await until(() => s.snapshot().phase === "client" && s.snapshot().copy.state === "ready");
     expect(s.snapshot().folder).toBe(join(place, "Tool"));
-    expect(s.snapshot().session!.me).toEqual({ name: "Adrian", role: "owner" });
+    expect(s.snapshot().session!.me).toEqual({ name: "Bob", role: "owner" });
     expect(loadConfig().hub).toMatchObject({ place, last: "tool", projects: { game: { dir: join(place, "Game") }, tool: { dir: join(place, "Tool") } } });
 
     // Back to the first: its copy is used as it is.
@@ -137,7 +137,7 @@ describe("the app's service with the hub (client 0006)", () => {
 
   it("carries a 0.3.x config over: same token, the old copy and drafts go to the project, which opens", async () => {
     // A 0.3.x app joined the host that became this hub (adopted: same token).
-    const code = invite("Adrian", [{ projectId: "game", role: "developer" }]);
+    const code = invite("Bob", [{ projectId: "game", role: "developer" }]);
     const r = store.redeemInvite(code, "laptop", new Date());
     if (!r.ok) throw new Error(r.message);
     const legacy = join(tmp("old"), "Game");
@@ -147,7 +147,7 @@ describe("the app's service with the hub (client 0006)", () => {
     const home = process.env.HUDDLE_CLIENT_HOME!;
     writeFileSync(
       join(home, "hosts.json"),
-      JSON.stringify({ hosts: { [address]: { token: r.token, name: "Adrian", role: "developer", joinedAt: "2026-12-30T00:00:00Z", dir: legacy } }, defaultHost: address }),
+      JSON.stringify({ hosts: { [address]: { token: r.token, name: "Bob", role: "developer", joinedAt: "2026-12-30T00:00:00Z", dir: legacy } }, defaultHost: address }),
     );
     const drafts = Session.draftFileFor(address);
     mkdirSync(join(home, "drafts"), { recursive: true });
@@ -169,16 +169,16 @@ describe("the app's service with the hub (client 0006)", () => {
 
   it("goes back to the picker when access is removed while a project is open", async () => {
     const dev = service();
-    await dev.join({ host: `127.0.0.1:${port}`, code: invite("Adrian", [{ projectId: "game", role: "developer" }]) });
+    await dev.join({ host: `127.0.0.1:${port}`, code: invite("Bob", [{ projectId: "game", role: "developer" }]) });
     await until(() => dev.snapshot().phase === "picker" && dev.snapshot().hub!.connection === "connected");
     await dev.openProject("game");
     await until(() => dev.snapshot().phase === "folder");
 
     const owner = service();
-    await owner.join({ host: `127.0.0.1:${port}`, code: invite("Puya", [], true) });
+    await owner.join({ host: `127.0.0.1:${port}`, code: invite("Alice", [], true) });
     await until(() => owner.snapshot().hub?.view !== null && owner.snapshot().hub?.view !== undefined);
-    const adrian = owner.snapshot().hub!.view!.people.find((p) => p.name === "Adrian")!;
-    expect(await owner.hubRequest({ type: "hub.access.set", personId: adrian.id, projectId: "game", role: null })).toMatchObject({ type: "ok" });
+    const bob = owner.snapshot().hub!.view!.people.find((p) => p.name === "Bob")!;
+    expect(await owner.hubRequest({ type: "hub.access.set", personId: bob.id, projectId: "game", role: null })).toMatchObject({ type: "ok" });
     await until(() => dev.snapshot().phase === "picker");
     expect(dev.snapshot().hub!.notice).toBe("You no longer have access to Game.");
     expect(dev.snapshot().hub!.projects).toEqual([]);
@@ -187,7 +187,7 @@ describe("the app's service with the hub (client 0006)", () => {
   it("shows why a project couldn't open, and opens it again when asked", async () => {
     failing.add("game");
     const s = service();
-    await s.join({ host: `127.0.0.1:${port}`, code: invite("Adrian", [{ projectId: "game", role: "developer" }]) });
+    await s.join({ host: `127.0.0.1:${port}`, code: invite("Bob", [{ projectId: "game", role: "developer" }]) });
     await until(() => s.snapshot().hub?.connection === "connected");
     await s.openProject("game");
     await until(() => !!s.snapshot().starting?.error);
@@ -204,7 +204,7 @@ describe("the app's service with the hub (client 0006)", () => {
 describe("the PC and the phone (client 0007)", () => {
   it("pairs a phone, shows 'in use on your phone' with what waits for the PC, and takes it back with Use here", async () => {
     const s = service();
-    await s.join({ host: `127.0.0.1:${port}`, code: invite("Adrian", [{ projectId: "game", role: "developer" }]) });
+    await s.join({ host: `127.0.0.1:${port}`, code: invite("Bob", [{ projectId: "game", role: "developer" }]) });
     await until(() => s.snapshot().hub?.connection === "connected");
     expect(s.snapshot().hub!.devices.map((d) => [d.kind, d.online])).toEqual([["pc", true]]);
     await s.openProject("game");

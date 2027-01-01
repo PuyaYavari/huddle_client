@@ -44,7 +44,7 @@ Built 2026-12-29 with Ink 8 and React 19.
 - **Drafts** are kept per host in `drafts/<host>.json` in the client's config folder and restored when the same batch comes back (reconnect or restart).
 - **Notices** at the bottom: the lead's replies (pink), questions taken back (yellow), submit results.
 - **Tests:** `test/session.test.ts` (6) and `test/ui.test.tsx` (11, ink-testing-library: idle counter and status, offline header, tabs and review, Other multi-line, multi-select, skip and pass, clarification with the reply in place, handed-on context, message to the lead from idle and from a batch, collision side, owner decision and owner screen). Client total 23.
-- **Live try 2026-12-29** in real Windows terminals: see host 0002. Confirmed working by Puya.
+- **Live try 2026-12-29** in real Windows terminals: see host 0002. Confirmed working by the owner.
 
 ## Commits
 | Commit | Date | Release | Change |

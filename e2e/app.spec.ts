@@ -71,7 +71,7 @@ test.beforeAll(async () => {
     planning = new Planning({ store, codebase, broadcast: (m) => host.broadcast(m), sendToOwner: (m) => host.sendToOwner(m), queue: () => desk.queue(), pushDelayMs: 50 });
     host.use(planning);
     // The overview as a lead would have written it (host 0006 decision 1).
-    planning.setFeature({ key: "product/0003", level: "product", group: "Villager AI", name: "Villager AI: mind", status: "In progress (Puya)", description: "Villagers that **plan their day**: work, eat, sleep.\n\n- brain first\n- then offline life", milestones: ms(3, 5), docs: [] });
+    planning.setFeature({ key: "product/0003", level: "product", group: "Villager AI", name: "Villager AI: mind", status: "In progress (Alice)", description: "Villagers that **plan their day**: work, eat, sleep.\n\n- brain first\n- then offline life", milestones: ms(3, 5), docs: [] });
     planning.setFeature({ key: "mod/0007", level: "project", parent: "product/0003", name: "Villager brain", status: "Done", description: "The brain.", milestones: ms(5, 5), docs: [] });
     planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Discussing", description: "Life goes on while nobody's near.", milestones: ms(1, 5), docs: ["features/0008/README.md"] });
     planning.setFeature({ key: "product/0002", level: "product", name: "Safe districts", status: "Done", description: "Walls and guards.", milestones: ms(5, 5), docs: [] });
@@ -172,12 +172,12 @@ async function join_(page: Page, name: string, role: "owner" | "developer", plac
 }
 
 test("a developer: setup, questions, a command, messages, an update", async () => {
-  const { app, page } = await launch("adrian");
+  const { app, page } = await launch("bob");
   try {
-    await join_(page, "Adrian", "developer", join(base, "adrian-place"));
+    await join_(page, "Bob", "developer", join(base, "bob-place"));
     await expect(page.getByText("No questions waiting")).toBeVisible();
     // The code comes at once, and the copy refuses commits and pushes (decisions 16, 17).
-    const copy = join(base, "adrian-place", "SampleGame");
+    const copy = join(base, "bob-place", "SampleGame");
     await expect.poll(() => existsSync(join(copy, "README.md")), { timeout: 20_000 }).toBe(true);
     await expect(page.getByText("Getting the code")).toHaveCount(0, { timeout: 20_000 });
     writeFileSync(join(copy, "README.md"), "# Sample game, changed\n");
@@ -186,7 +186,7 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     expect(() => g(copy, "push", "origin", "HEAD:refs/heads/x")).toThrow();
     g(copy, "reset", "-q");
     g(copy, "checkout", "--", "README.md");
-    await shot(page, "adrian-03-idle");
+    await shot(page, "bob-03-idle");
 
     // Questions, step by step (decisions 1, 13)
     desk.ask({ topic: "features/0008/README.md", text: "Which villager AI should guards use?", options: ["Patrol routes (Recommended)", "Stand at posts"], group: "g1" });
@@ -195,17 +195,17 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     await page.getByRole("button", { name: "Get next question batch" }).click();
     await expect(page.getByText("Which villager AI should guards use?")).toBeVisible();
     await expect(page.getByRole("tab", { name: "Review" })).toBeDisabled();
-    await shot(page, "adrian-04-question-1");
+    await shot(page, "bob-04-question-1");
     // Choosing an option answers it and moves on (decision 13).
     await page.getByText("Stand at posts").click();
     await expect(page.getByText("Which jobs should villagers have?")).toBeVisible();
     await page.getByText("Farmer").click();
     await page.getByText("Smith").click();
     await page.getByPlaceholder("Your own answer").fill("Also a beekeeper");
-    await shot(page, "adrian-05-question-2");
+    await shot(page, "bob-05-question-2");
     await page.getByRole("button", { name: "Next" }).click();
     await expect(page.getByRole("heading", { name: "Review your answers" })).toBeVisible();
-    await shot(page, "adrian-06-review");
+    await shot(page, "bob-06-review");
     await page.getByRole("button", { name: "Submit", exact: true }).click();
     await expect(page.getByText("No questions waiting")).toBeVisible();
     const answers = store.db.prepare("SELECT summary FROM answers ORDER BY id").all() as { summary: string }[];
@@ -214,31 +214,31 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     // A command with approval, live output and a report (decision 3), with the requires warning (decision 12)
     const outcome = new Promise<CommandOutcome>((done) => commands.once("outcome", done));
     const reported = new Promise<string>((done) => commands.once("report", (r: { text: string }) => done(r.text)));
-    await commands.send({ developer: "Adrian", command: "run-game", why: "Try the new guards", askedBy: "lead" });
+    await commands.send({ developer: "Bob", command: "run-game", why: "Try the new guards", askedBy: "lead" });
     await expect(page.getByRole("heading", { name: 'The host wants to run "run-game"' })).toBeVisible();
     await expect(page.getByText("This machine is missing what the command needs")).toBeVisible();
-    await shot(page, "adrian-07-command-asks");
+    await shot(page, "bob-07-command-asks");
     await page.getByRole("button", { name: "Run once" }).click();
     await expect(page.locator(".output")).toContainText("tick 3", { timeout: 30_000 });
     await page.getByPlaceholder(/the new block shows/).fill("The guards patrol, looks good");
     await page.getByRole("button", { name: "Send report" }).click();
-    await shot(page, "adrian-08-command-running");
+    await shot(page, "bob-08-command-running");
     expect(await reported).toBe("The guards patrol, looks good");
     const result = await outcome;
     expect(result.exitCode).toBe(0);
     expect(result.files.some((f) => f.endsWith("README.md"))).toBe(true);
     await expect(page.getByText("History")).toBeVisible();
-    await shot(page, "adrian-09-command-history");
+    await shot(page, "bob-09-command-history");
 
     // The conversation with the lead (decisions 5, 10)
     await page.getByRole("button", { name: "Messages" }).click();
     await page.getByPlaceholder(/Write to the lead/).fill("Should guards sleep at night?");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.locator(".bubble.me").last()).toContainText("Should guards sleep at night?");
-    const msg = store.messageHistory(store.developerByName("Adrian")!.id).find((e) => e.kind === "message")!;
+    const msg = store.messageHistory(store.developerByName("Bob")!.id).find((e) => e.kind === "message")!;
     desk.replyMessage(msg.ref, "Yes, in their guard house.");
     await expect(page.locator(".bubble.lead").last()).toContainText("in their guard house");
-    await shot(page, "adrian-10-messages");
+    await shot(page, "bob-10-messages");
 
     // An update offered by the host (decision 9)
     const rel = join(base, "release");
@@ -247,55 +247,55 @@ test("a developer: setup, questions, a command, messages, an update", async () =
     writeFileSync(join(rel, "latest.yml"), "version: 9.9.9\npath: Huddle-Setup-9.9.9.exe\n");
     hub.apps.publish(rel);
     await expect(page.getByText("Huddle 9.9.9 is available")).toBeVisible({ timeout: 10_000 });
-    await shot(page, "adrian-11-update");
+    await shot(page, "bob-11-update");
 
     // Settings: the checks (decision 12)
     await page.getByRole("button", { name: "Settings" }).click();
     await expect(page.getByText(/java >=99/)).toBeVisible();
-    await shot(page, "adrian-12-settings");
+    await shot(page, "bob-12-settings");
   } finally {
-    await closeApp(app, "adrian");
+    await closeApp(app, "bob");
   }
 });
 
 test("the owner: invites and developers", async () => {
-  const { app, page } = await launch("puya");
+  const { app, page } = await launch("alice");
   try {
     // The owner's app runs on the hub's computer: no folder step, the codebase itself (decision 18).
-    localPeople.add("Puya");
-    // Adrian joined in the developer's test; run alone, this test adds him.
-    if (!hubStore.people().some((p) => p.name === "Adrian"))
-      hubStore.redeemInvite(hubStore.createInvite({ name: "Adrian", grants: [{ projectId: "samplegame", role: "developer" }] }, new Date()).code, "laptop", new Date());
-    await join_(page, "Puya", "owner");
+    localPeople.add("Alice");
+    // Bob joined in the developer's test; run alone, this test adds them.
+    if (!hubStore.people().some((p) => p.name === "Bob"))
+      hubStore.redeemInvite(hubStore.createInvite({ name: "Bob", grants: [{ projectId: "samplegame", role: "developer" }] }, new Date()).code, "laptop", new Date());
+    await join_(page, "Alice", "owner");
     await page.getByRole("button", { name: "Changes" }).click();
     await expect(page.getByRole("heading", { name: "You're on the host's computer" })).toBeVisible();
     await page.locator(".statusbar").getByRole("button", { name: "Settings" }).click();
     await expect(page.getByRole("heading", { name: "The codebase" })).toBeVisible();
     await expect(page.getByText(join(base, "SampleGame"))).toBeVisible();
     await expect(page.getByRole("button", { name: "Move…" })).toHaveCount(0);
-    await shot(page, "puya-00-local-settings");
+    await shot(page, "alice-00-local-settings");
     // The hub owner's Hub section (client 0006 decision 1): projects, an invite with a project, access.
     await page.getByRole("button", { name: "Hub" }).click();
     await expect(page.getByLabel("Project SampleGame")).toContainText("running");
     await expect(page.getByLabel("Project Other")).toContainText("asleep");
-    await shot(page, "puya-01-hub-projects");
+    await shot(page, "alice-01-hub-projects");
     await page.getByRole("button", { name: "Users" }).click();
     await page.getByLabel("Their name").fill("Sam");
     await page.getByLabel("Role on Other").selectOption("developer");
     await page.getByRole("button", { name: "Create invite" }).click();
     await expect(page.locator("pre.context")).toContainText("Code:");
-    await expect(page.getByRole("row", { name: /Puya.*hub owner.*online/ })).toBeVisible();
-    await shot(page, "puya-02-hub-users");
+    await expect(page.getByRole("row", { name: /Alice.*hub owner.*online/ })).toBeVisible();
+    await shot(page, "alice-02-hub-users");
     await page.getByRole("button", { name: "Access" }).click();
-    await expect(page.getByLabel("Adrian on SampleGame")).toHaveValue("developer");
-    await page.getByLabel("Adrian on Other").selectOption("developer");
-    await expect.poll(() => hubStore.roleOn(hubStore.people().find((p) => p.name === "Adrian")!.id, "other")).toBe("developer");
-    await shot(page, "puya-02b-hub-access");
+    await expect(page.getByLabel("Bob on SampleGame")).toHaveValue("developer");
+    await page.getByLabel("Bob on Other").selectOption("developer");
+    await expect.poll(() => hubStore.roleOn(hubStore.people().find((p) => p.name === "Bob")!.id, "other")).toBe("developer");
+    await shot(page, "alice-02b-hub-access");
 
     // Switching projects (client 0006 decisions 1-3): Other wakes up, then back to SampleGame.
     await page.getByRole("button", { name: "Project: SampleGame" }).click();
     await expect(page.getByRole("menu")).toContainText("Other");
-    await shot(page, "puya-02c-switcher");
+    await shot(page, "alice-02c-switcher");
     await page.getByRole("menuitem", { name: /Other/ }).click();
     await expect(page.getByRole("button", { name: "Project: Other" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Questions" })).toBeVisible({ timeout: 15_000 });
@@ -309,7 +309,7 @@ test("the owner: invites and developers", async () => {
     await page.getByRole("button", { name: /Villager AI: mind/ }).click();
     await expect(page.getByText("plan their day")).toBeVisible();
     await expect(page.getByRole("button", { name: /mod\/0008 Offline life/ })).toBeVisible();
-    await shot(page, "puya-03-progress");
+    await shot(page, "alice-03-progress");
     // A change from the lead is highlighted (product 0003 decision 9).
     planning.setFeature({ key: "mod/0008", level: "project", parent: "product/0003", name: "Offline life", status: "Agreed", description: "Life goes on.", milestones: ms(2, 5), docs: ["features/0008/README.md"] });
     await expect(page.locator(".feature.highlight")).toHaveCount(1, { timeout: 5000 });
@@ -327,7 +327,7 @@ test("the owner: invites and developers", async () => {
     planning.leadReply(topicId, "Not yet:\n- translators aren't lined up\n- **Villager AI** is half done");
     planning.propose(topicId, "Languages after Villager AI", "Keeps the team on one thing", [{ what: "Plan order", before: "(Languages unscheduled)", after: "Villager AI, then Languages" }]);
     await expect(page.getByRole("heading", { name: "Proposal: Languages after Villager AI" })).toBeVisible();
-    await shot(page, "puya-04-planning");
+    await shot(page, "alice-04-planning");
     await page.getByRole("button", { name: "Apply" }).click();
     await expect(page.getByText("The lead is making the change in the docs…")).toBeVisible();
     await expect.poll(() => toLead.some((t) => t.includes("APPLIED proposal"))).toBe(true);
@@ -338,7 +338,7 @@ test("the owner: invites and developers", async () => {
     await order.getByRole("button", { name: /Languages/ }).click();
     await expect(page.getByRole("heading", { name: "Languages" })).toBeVisible();
     await expect(page.getByText("Translations.")).toBeVisible();
-    await shot(page, "puya-04b-planning-feature");
+    await shot(page, "alice-04b-planning-feature");
     await page.getByRole("button", { name: "Move Languages up" }).click();
     await expect.poll(() => planning.overview().order).toEqual(["plan/languages", "product/0003"]);
     // A long discussion scrolls by itself; the list and the message box stay on screen, the page never moves.
@@ -349,7 +349,7 @@ test("the owner: invites and developers", async () => {
     await expect(page.getByRole("list", { name: "Plan order" })).toBeInViewport();
     expect(await page.locator("main.content").evaluate((m) => m.scrollTop)).toBe(0);
     expect(await page.locator(".conversation .messages").evaluate((m) => m.scrollHeight > m.clientHeight && m.scrollTop > 0)).toBe(true);
-    await shot(page, "puya-04c-planning-long");
+    await shot(page, "alice-04c-planning-long");
     // Dragging shows where the feature lands (decision 9).
     const rows = page.getByRole("list", { name: "Plan order" }).locator("li[draggable]");
     const from = await rows.filter({ hasText: "Villager AI: mind" }).boundingBox();
@@ -358,7 +358,7 @@ test("the owner: invites and developers", async () => {
     await page.mouse.down();
     await page.mouse.move(to!.x + 20, to!.y + 4, { steps: 8 });
     await expect(page.locator(".order li.drop-before")).toHaveCount(1);
-    await shot(page, "puya-04d-planning-drag");
+    await shot(page, "alice-04d-planning-drag");
     await page.mouse.up();
     await expect.poll(() => planning.overview().order).toEqual(["product/0003", "plan/languages"]);
     await expect.poll(() => toLead.some((t) => t.includes("dragged the plan into a new order"))).toBe(true);
@@ -369,8 +369,8 @@ test("the owner: invites and developers", async () => {
     await page.getByRole("button", { name: "Open questions" }).click();
     await expect(page.getByText("mod/0008 Offline life")).toBeVisible();
     await expect(page.getByText("Do villagers sleep at night?")).toBeVisible();
-    await shot(page, "puya-05-questions-by-feature");
+    await shot(page, "alice-05-questions-by-feature");
   } finally {
-    await closeApp(app, "puya");
+    await closeApp(app, "alice");
   }
 });

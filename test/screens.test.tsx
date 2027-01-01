@@ -22,7 +22,7 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
       ? {
           address: "ws://100.1.2.3:7420/ws",
           connection: "connected",
-          person: { id: 1, name: session.getState().me?.name ?? "Adrian", hubOwner: false },
+          person: { id: 1, name: session.getState().me?.name ?? "Bob", hubOwner: false },
           projects: [{ id: "game", name: "Game", role: session.getState().me?.role ?? "developer", state: "running", waiting: 0 }],
           drafts: [],
           view: null,
@@ -73,7 +73,7 @@ function fakeApi(session: Session | null, extra: Partial<Snapshot> = {}): { api:
 }
 
 function welcome(role: "owner" | "developer" = "developer", extra: Partial<Extract<HostMessage, { type: "welcome" }>> = {}): Extract<HostMessage, { type: "welcome" }> {
-  return { type: "welcome", id: "w", replyTo: "h", developer: { name: role === "owner" ? "Puya" : "Adrian", role }, status: { state: "running", online: [{ name: "Adrian", role: "developer" }] }, restore: {}, codebase: "Game", ...extra };
+  return { type: "welcome", id: "w", replyTo: "h", developer: { name: role === "owner" ? "Alice" : "Bob", role }, status: { state: "running", online: [{ name: "Bob", role: "developer" }] }, restore: {}, codebase: "Game", ...extra };
 }
 
 function connected(role: "owner" | "developer" = "developer", w: Partial<Extract<HostMessage, { type: "welcome" }>> = {}) {
@@ -183,13 +183,13 @@ describe("questions (decisions 1, 13, 14)", () => {
     // Q3: skip needs a reason before Next; then the review (now open).
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(screen.getByRole("button", { name: "Next" })).toHaveProperty("disabled", true);
-    fireEvent.change(screen.getByPlaceholderText(/need to check X/), { target: { value: "ask Puya" } });
+    fireEvent.change(screen.getByPlaceholderText(/need to check X/), { target: { value: "ask Alice" } });
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     await act(() => tick(10));
     expect(screen.getByText("Review your answers")).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Review" })).toHaveProperty("disabled", false);
     expect(screen.getByText("No; Other: a beekeeper")).toBeTruthy();
-    expect(screen.getByText("skip: ask Puya")).toBeTruthy();
+    expect(screen.getByText("skip: ask Alice")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
     await act(() => tick(10));
     expect(t.last("batch.answers")).toEqual({
@@ -199,7 +199,7 @@ describe("questions (decisions 1, 13, 14)", () => {
       answers: [
         { kind: "answer", questionId: 1, choices: [1] },
         { kind: "answer", questionId: 2, choices: [1], other: "a beekeeper" },
-        { kind: "skip", questionId: 3, reason: "ask Puya" },
+        { kind: "skip", questionId: 3, reason: "ask Alice" },
       ],
     });
     expect(screen.getByText("No questions waiting")).toBeTruthy();
@@ -357,7 +357,7 @@ function feat(key: string, extra: Partial<Feature> = {}): Feature {
   return { key, level: "project", parent: null, group: null, name: key, status: "Discussing", description: "", milestones: [], docs: [], questions: { unanswered: 0, total: 0 }, updatedAt: now, ...extra };
 }
 const FEATURES = [
-  feat("product/0003", { level: "product", name: "Villager AI", group: "Villager AI", status: "In progress (Puya)", description: "Villagers that **think**.\n\n| Part | State |\n|---|---|\n| Brain | done |", milestones: [{ text: "discussed", done: true }, { text: "built", done: false }], questions: { unanswered: 2, total: 9 } }),
+  feat("product/0003", { level: "product", name: "Villager AI", group: "Villager AI", status: "In progress (Alice)", description: "Villagers that **think**.\n\n| Part | State |\n|---|---|\n| Brain | done |", milestones: [{ text: "discussed", done: true }, { text: "built", done: false }], questions: { unanswered: 2, total: 9 } }),
   feat("mod/0007", { parent: "product/0003", name: "Brain", status: "Done", milestones: [{ text: "built", done: true }] }),
   feat("mod/0008", { parent: "product/0003", name: "Offline life", questions: { unanswered: 2, total: 4 } }),
   feat("product/0002", { level: "product", name: "Safe districts", status: "Done" }),
@@ -392,8 +392,8 @@ function planningHost(role: "owner" | "developer") {
           id: "q",
           replyTo: "x",
           groups: [
-            { key: "mod/0008", name: "mod/0008 Offline life", unanswered: [{ id: 7, topic: "mod/features/0008/README.md", text: "Do villagers sleep?", state: "assigned", assignedTo: "Adrian", target: null, waitingSince: now, heldOn: [] }], answered: [{ questionId: 3, text: "Night shifts?", by: "Puya", answer: "Yes", at: now }] },
-            { key: null, name: "General", unanswered: [], answered: [{ questionId: 1, text: "Tabs?", by: "Adrian", answer: "Spaces", at: now }] },
+            { key: "mod/0008", name: "mod/0008 Offline life", unanswered: [{ id: 7, topic: "mod/features/0008/README.md", text: "Do villagers sleep?", state: "assigned", assignedTo: "Bob", target: null, waitingSince: now, heldOn: [] }], answered: [{ questionId: 3, text: "Night shifts?", by: "Alice", answer: "Yes", at: now }] },
+            { key: null, name: "General", unanswered: [], answered: [{ questionId: 1, text: "Tabs?", by: "Bob", answer: "Spaces", at: now }] },
           ],
         };
       case "messages.history":
@@ -601,12 +601,12 @@ describe("the owner's open questions by feature (product 0003 decision 10)", () 
 
 const view: HubView = {
   projects: [
-    { id: "game", name: "Game", root: "D:\\Proj\\Game", state: "running", idleMinutes: 120, alwaysOn: false, settings: { builder: true }, startedAt: new Date(Date.now() - 65 * 60_000).toISOString(), error: null, connected: ["Adrian"], waitingFor: [] },
+    { id: "game", name: "Game", root: "D:\\Proj\\Game", state: "running", idleMinutes: 120, alwaysOn: false, settings: { builder: true }, startedAt: new Date(Date.now() - 65 * 60_000).toISOString(), error: null, connected: ["Bob"], waitingFor: [] },
     { id: "tool", name: "Tool", root: "D:\\Proj\\Tool", state: "failed", idleMinutes: 60, alwaysOn: false, settings: { builder: false }, startedAt: null, error: "exited with code 1\nboom", connected: [], waitingFor: [] },
   ],
   people: [
-    { id: 1, name: "Puya", hubOwner: true, device: "pc", lastSeen: null, online: true },
-    { id: 2, name: "Adrian", hubOwner: false, device: "laptop", lastSeen: null, online: false },
+    { id: 1, name: "Alice", hubOwner: true, device: "pc", lastSeen: null, online: true },
+    { id: 2, name: "Bob", hubOwner: false, device: "laptop", lastSeen: null, online: false },
   ],
   access: [{ personId: 2, projectId: "game", role: "developer" }],
   usage: [{ projectId: "game", day: "2027-01-01", tokensIn: 1000, tokensOut: 500, cost: 1.25 }],
@@ -617,7 +617,7 @@ function hubState(extra: Partial<HubState> = {}): HubState {
   return {
     address: "ws://100.1.2.3:7420/ws",
     connection: "connected",
-    person: { id: 2, name: "Adrian", hubOwner: false },
+    person: { id: 2, name: "Bob", hubOwner: false },
     projects: [
       { id: "game", name: "Game", role: "developer", state: "running", waiting: 2 },
       { id: "tool", name: "Tool", role: "owner", state: "asleep", waiting: 0 },
@@ -716,7 +716,7 @@ describe("projects (client 0006)", () => {
 });
 
 describe("the hub owner's Hub section (client 0006 decision 1)", () => {
-  const owner = () => hubState({ person: { id: 1, name: "Puya", hubOwner: true }, view });
+  const owner = () => hubState({ person: { id: 1, name: "Alice", hubOwner: true }, view });
 
   it("lists projects with state, uptime and usage; adds one with its starter huddle.json", async () => {
     const { api, calls } = hubApi({ hub: owner() }, (m) =>
@@ -780,8 +780,8 @@ describe("the hub owner's Hub section (client 0006 decision 1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hub" }));
     fireEvent.click(screen.getByRole("button", { name: "Access" }));
     expect(screen.getAllByText("owner (hub owner)")).toHaveLength(2);
-    expect(screen.getByLabelText("Adrian on Game")).toHaveProperty("value", "developer");
-    fireEvent.change(screen.getByLabelText("Adrian on Game"), { target: { value: "" } });
+    expect(screen.getByLabelText("Bob on Game")).toHaveProperty("value", "developer");
+    fireEvent.change(screen.getByLabelText("Bob on Game"), { target: { value: "" } });
     await act(() => tick(10));
     expect(calls.find((c) => c.name === "hubRequest")!.args[0]).toEqual({ type: "hub.access.set", personId: 2, projectId: "game", role: null });
   });
@@ -821,7 +821,7 @@ describe("the PC and the phone (client 0007)", () => {
 
   it("on the phone: the drawer has no Commands or Changes, and Questions lists what waits for the PC", async () => {
     const s = new Session(new FakeTransport());
-    s.welcomed({ type: "welcome", id: "w", developer: { name: "Adrian", role: "developer" }, status: { state: "running", online: [] } } as never);
+    s.welcomed({ type: "welcome", id: "w", developer: { name: "Bob", role: "developer" }, status: { state: "running", online: [] } } as never);
     s.handle({ type: "status", id: "s", state: "running", online: [], waitingForPc: [{ kind: "command", title: "run-game", reason: "try the pottery wheel", since: new Date().toISOString(), yours: true }] } as never);
     const { api } = fakeApi(s, { platform: "phone", phone: { lock: "open", error: null, notifications: "default", installed: true, open: null } });
     await show(api);

@@ -75,7 +75,7 @@ test.beforeAll(async () => {
   });
   const port = (await hub.start())[0]!.port;
   base = `http://localhost:${port}`;
-  const inv = hubStore.createInvite({ name: "Puya", hubOwner: true }, new Date());
+  const inv = hubStore.createInvite({ name: "Alice", hubOwner: true }, new Date());
   const r = hubStore.redeemInvite(inv.code, "desktop", new Date());
   if (!r.ok) throw new Error(r.message);
   pcToken = r.token;

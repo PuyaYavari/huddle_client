@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { copyDirIn, gitUrlFor, GitWorkspace, GUARD_MESSAGE, LocalWorkspace, unusableDir } from "../src/core/workspace.js";
 
-const address = "ws://100.82.74.117:7420/ws";
+const address = "ws://100.101.102.103:7420/ws";
 const tmp = () => mkdtempSync(join(tmpdir(), "huddle-dir-"));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" });
 
@@ -29,7 +29,7 @@ describe("unusableDir", () => {
   it("refuses another clone, e.g. one from GitHub", async () => {
     const dir = tmp();
     git(dir, "init", "-q");
-    git(dir, "remote", "add", "origin", "https://github.com/PuyaYavari/PuyaCraft_Root.git");
+    git(dir, "remote", "add", "origin", "https://github.com/PuyaYavari/Game_Root.git");
     expect(await unusableDir(dir, address)).toMatch(/another clone \(from https:\/\/github.com/);
   });
 
@@ -54,7 +54,7 @@ describe("GitWorkspace.prepare", () => {
 
 describe("the copy's folder in a picked place (client 0004 decision 16)", () => {
   it("is <place>\\<codebase>, with characters Windows refuses replaced", () => {
-    expect(copyDirIn("D:\\Proj", "PuyaCraft")).toBe(join("D:\\Proj", "PuyaCraft"));
+    expect(copyDirIn("D:\\Proj", "Game")).toBe(join("D:\\Proj", "Game"));
     expect(copyDirIn("D:\\Proj", 'a:b"c')).toBe(join("D:\\Proj", "a_b_c"));
     expect(copyDirIn("D:\\Proj", null)).toBe(join("D:\\Proj", "Project"));
   });

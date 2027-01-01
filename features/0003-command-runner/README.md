@@ -49,18 +49,18 @@ Built 2026-12-29, with host 0004.
 - `test/dir.test.ts` (5 tests). Client tests 35/35.
 
 ## Live try (2026-12-29)
-Adrian's first real try, from his own Windows PC over Tailscale (his machine on his own Tailscale account, Puya's PC shared with him). The host ran on PuyaCraft with `--lead-console`; `cmd Adrian run-game` was sent twice.
-- Command 1: approved once, his client cloned PuyaCraft and the `mod` submodule from the host, ran `gradlew runClient`; it failed in seconds ("Gradle requires JVM 17 or later ... configured to use JVM 8"): his machine only had Java 8. The failure and output came back as they should. He installed JDK 21 and restarted the client (it passes its environment to commands).
-- Command 2: approved once; built and started Minecraft with Puya Craft 26.3-0.1.0 loaded, created a world; he closed it; exit 0 after 1 min 6 s, output and `run/logs/latest.log` (14 KB) back on the host.
+The developer's first real try, from their own Windows PC over Tailscale (their machine on their own Tailscale account, the owner's PC shared with them). The host ran on the first project with `--lead-console`; `cmd the developer run-game` was sent twice.
+- Command 1: approved once, their client cloned the first project and the `mod` submodule from the host, ran `gradlew runClient`; it failed in seconds ("Gradle requires JVM 17 or later ... configured to use JVM 8"): their machine only had Java 8. The failure and output came back as they should. He installed JDK 21 and restarted the client (it passes its environment to commands).
+- Command 2: approved once; built and started Minecraft with the first project (version 26.3-0.1.0) loaded, created a world; they closed it; exit 0 after 1 min 6 s, output and `run/logs/latest.log` (14 KB) back on the host.
 - Also the first join from a second computer (the plan item from host 0001 / client 0001).
-- Setup snags on his side, none in Huddle: npm not on PATH after installing Node (added `C:\Program Files\nodejs` to his user PATH), Tailscale on a separate account (fixed by sharing Puya's machine), Java 8.
+- Setup snags on their side, none in Huddle: npm not on PATH after installing Node (added `C:\Program Files\nodejs` to their user PATH), Tailscale on a separate account (fixed by sharing the owner's machine), Java 8.
 
-Puya confirmed it and marked the feature Done (2026-12-29).
+The owner confirmed it and marked the feature Done (2026-12-29).
 
 ## Commits
 | Commit | Date | Release | Change |
 |---|---|---|---|
 | [7739e91](https://github.com/PuyaYavari/huddle_client/commit/7739e91fb813921aec5aba055c66849e004b4ff2) | 2026-12-29 | – | Built: own clone from the host, command screen, allow-list, recommended changes, tests |
 | host [aafe981](https://github.com/PuyaYavari/huddle_host/commit/aafe9819b4e4b6554fada2fe72ec74dfd1d4f9ed) | 2026-12-29 | – | Host side (host 0004) |
-| [da9e066](https://github.com/PuyaYavari/huddle_client/commit/da9e0666f527142adfc50897ba264ff25a1b09d6) | 2026-12-29 | – | Done: Adrian's live try from his own PC |
+| [da9e066](https://github.com/PuyaYavari/huddle_client/commit/da9e0666f527142adfc50897ba264ff25a1b09d6) | 2026-12-29 | – | Done: the developer's live try from their own PC |
 | [035c42e](https://github.com/PuyaYavari/huddle_client/commit/035c42e0dd3fcc61c028467c72921ee0ee87725c) | 2026-12-29 | – | Chosen folder for the copy (join --dir, huddle dir), safety check |

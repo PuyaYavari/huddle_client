@@ -10,7 +10,7 @@ function setup() {
   const ws = new FakeWorkspace();
   const allow = new MemoryAllowList();
   const s = new Session(t, null, { workspace: ws, host: "ws://h/ws", allowList: allow });
-  s.welcomed({ type: "welcome", id: "w", replyTo: "h", developer: { name: "Adrian", role: "developer" }, status: { state: "running", online: [] }, restore: {} });
+  s.welcomed({ type: "welcome", id: "w", replyTo: "h", developer: { name: "Bob", role: "developer" }, status: { state: "running", online: [] }, restore: {} });
   t.sent.splice(0); // the history request after the welcome
   return { t, ws, allow, s };
 }
@@ -79,7 +79,7 @@ describe("commands (client 0003)", () => {
     await running;
     expect(t.sent.filter((m) => m.type === "command.result")).toHaveLength(1); // tried once
     t.reply = () => ({ type: "ok", id: "r", replyTo: "x" });
-    s.welcomed({ type: "welcome", id: "w2", replyTo: "h", developer: { name: "Adrian", role: "developer" }, status: { state: "running", online: [] }, restore: {} });
+    s.welcomed({ type: "welcome", id: "w2", replyTo: "h", developer: { name: "Bob", role: "developer" }, status: { state: "running", online: [] }, restore: {} });
     await tick();
     expect(t.sent.filter((m) => m.type === "command.result")).toHaveLength(2);
   });

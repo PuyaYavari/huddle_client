@@ -1,6 +1,6 @@
 # Mobile
 
-**Status:** Done (2027-01-01; confirmed by Puya on the phone); agreed 2027-01-01; broken down from product 0005 on 2027-01-01) · **Project:** client (`client/`)
+**Status:** Done (2027-01-01; confirmed by the owner on the phone); agreed 2027-01-01; broken down from product 0005 on 2027-01-01) · **Project:** client (`client/`)
 **Related:** hub 0002 Phones, host 0008 PC-only work
 **Product feature:** [0005 Mobile app](../../../features/0005-mobile-app/README.md)
 
@@ -18,7 +18,7 @@ The phone's app: a web app served by the hub, built from the same React componen
 - **Waiting for your PC** (decision 10): a list on the phone with what and why, and a count; the PC app opens on what waited, with a banner; notifications for new PC-only items.
 - **Switching mid-batch** (decision 19): the batch follows; unsent drafts stay on their device, and the other says "You have unsent answers on your PC/phone".
 - **Updates:** the phone loads the new version on its next open (decision 18); app 0.5.0 carries the mobile build (decision 22).
-- **Testing** (decision 21): Playwright in a phone-sized Chromium against a real hub (pairing, the lock with a virtual authenticator, batches, waiting for the PC, switching devices, the Hub section); trying it on Puya's Android phone before Done.
+- **Testing** (decision 21): Playwright in a phone-sized Chromium against a real hub (pairing, the lock with a virtual authenticator, batches, waiting for the PC, switching devices, the Hub section); trying it on the owner's Android phone before Done.
 
 ## Decisions
 | # | Decision | Why |
@@ -30,7 +30,7 @@ The phone's app: a web app served by the hub, built from the same React componen
 | 5 | **Same screens; the phone implements the same `window.huddle` API in the page.** The React screens already talk only to the `HuddleApi` bridge; the mobile build provides it in the browser (the hub and project connections over the browser's WebSocket, the Session with IndexedDB drafts; no Electron, fs or git). PC-only calls aren't offered and their sections are hidden. Dropped: separate mobile screens | Recommended and chosen (2027-01-01) |
 | 6 | **The drawer:** the switcher, Questions (with "Waiting for your PC" at the top), Messages, Progress, Planning, Owner, Hub (hub owner), Settings (notifications, this phone, sign out). Commands and Changes are hidden. Dropped: a separate "Waiting for your PC" section | Recommended and chosen (2027-01-01) |
 | 7 | **Notification permission is asked right after pairing**, with a short explanation ("Huddle tells you when questions wait for you or something needs your PC"), and again from Settings > Notifications if declined. Dropped: only from Settings | Recommended and chosen (2027-01-01) |
-| 8 | **The PC app's side:** Settings > Phone with "Add a phone" (the QR, the code as text, a 10-minute countdown) and the paired phone with Remove (revokes it alone); an "In use on your phone" screen with "Use here" filling the window while the phone is connected (the tray shows it too), **which also lists what waits for the PC**; a banner "N things waited for your PC" with links when the PC takes over; Hub > Users lists each person's PC and phone, and the hub owner can revoke either | Recommended and chosen (2027-01-01); Puya added that the "in use" screen tells what waits for the PC |
+| 8 | **The PC app's side:** Settings > Phone with "Add a phone" (the QR, the code as text, a 10-minute countdown) and the paired phone with Remove (revokes it alone); an "In use on your phone" screen with "Use here" filling the window while the phone is connected (the tray shows it too), **which also lists what waits for the PC**; a banner "N things waited for your PC" with links when the PC takes over; Hub > Users lists each person's PC and phone, and the hub owner can revoke either | Recommended and chosen (2027-01-01); the owner added that the "in use" screen tells what waits for the PC |
 
 ## Open questions
 None.
@@ -49,11 +49,11 @@ None.
 - **The lock after the background:** "each time the app opens" is taken as each time it comes back after 10 s or more in the background (a quick look at the notification shade doesn't lock it). The connections are made again then too, as a phone's sockets die quietly while it sleeps.
 - **Notification permission right after pairing** is a banner with a button, not a prompt by itself: browsers show the permission prompt only after a tap.
 - **Drafts in IndexedDB** go through a browser version of `node:fs` instead of a new storage interface in the core: the core stays as it is on the PC.
-- **The phone e2e runs in Edge** (`channel: "msedge"`), the Chromium every Windows machine has, instead of Playwright's own Chromium (no download on Puya's full C: drive).
+- **The phone e2e runs in Edge** (`channel: "msedge"`), the Chromium every Windows machine has, instead of Playwright's own Chromium (no download on the owner's full C: drive).
 - **What waits for the PC on the in-use screen** comes from a small hub endpoint polled every 20 s (the PC has no connection then); not in the documents.
 
 ### After trying it on the phone (2027-01-01, app 0.5.1)
-Puya used the published app on their Galaxy S23; every screen was then checked over wireless debugging (Chrome DevTools on the phone's page) and fixed:
+The owner used the published app on an Android phone; every screen was then checked over wireless debugging (Chrome DevTools on the phone's page) and fixed:
 - **The lock kept the page:** coming back locked the app and, after the fingerprint, opened Questions whatever page was open. The lock now covers the app instead of replacing it (the app under it is `inert` and hidden from screen readers), and the phone remembers the chosen section (`sessionStorage`), so a reload or reconnect returns to it too. Pull-to-refresh is off (`overscroll-behavior`): it reloaded the app, which asked for the fingerprint again.
 - **Unlock sometimes did nothing:** the request started by itself on return could stay open without a prompt (the page had no focus yet), and the browser refuses a second one while one is open; the error was swallowed. Now a tap on Unlock cancels an open request and asks again (`AbortController`), a failure says so under the button, and the request on return waits 400 ms for the page's focus.
 - **The Unlock button is centred** on the lock screen, as are pairing and its messages.
@@ -64,7 +64,7 @@ Puya used the published app on their Galaxy S23; every screen was then checked o
 - Tests: screens (the lock over the open app keeping Messages; Planning's panes and ▲ ▼), the phone e2e (Dark applies and is kept, and reopening returns to the same page). 65 unit and 5 phone end-to-end tests pass.
 
 ### When the hub can't be reached (2027-01-01, app 0.5.2)
-Seen on Puya's phone: after it woke, the hub's name didn't resolve for minutes (Tailscale on the phone wasn't connected yet), and the app only kept retrying. Opening the app in that state even showed the PC's "join a hub" setup, as the phone had no hub state before the hub's first answer. Now the phone starts with a hub state: "Connecting to the hub…", then, after a failed try, "Can't reach the hub at <name>. Check that Tailscale is connected on this phone; Huddle keeps trying (again in N s)" with **Try now** (a reload), or "This phone is offline" when the browser knows it is. When the connection drops while the app is open, the same words show as a banner over the app. (A browser's WebSocket doesn't say why it failed, so the words name the usual cause rather than a detected one.) Shipped with the device-list and "plan" label fix. Test: the screen before and after signing in.
+Seen on the owner's phone: after it woke, the hub's name didn't resolve for minutes (Tailscale on the phone wasn't connected yet), and the app only kept retrying. Opening the app in that state even showed the PC's "join a hub" setup, as the phone had no hub state before the hub's first answer. Now the phone starts with a hub state: "Connecting to the hub…", then, after a failed try, "Can't reach the hub at <name>. Check that Tailscale is connected on this phone; Huddle keeps trying (again in N s)" with **Try now** (a reload), or "This phone is offline" when the browser knows it is. When the connection drops while the app is open, the same words show as a banner over the app. (A browser's WebSocket doesn't say why it failed, so the words name the usual cause rather than a detected one.) Shipped with the device-list and "plan" label fix. Test: the screen before and after signing in.
 
 ## Database
 No database. On the phone: the sign-in, the passkey's id and drafts per project in the browser's storage (IndexedDB); on the PC the config gains nothing (the phone is listed from the hub).

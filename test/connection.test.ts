@@ -43,12 +43,12 @@ afterEach(async () => {
 
 describe("connection", () => {
   it("joins with a code, then signs in with the token after a reconnect", async () => {
-    const { code } = store.createInvite({ name: "Adrian", role: "developer" }, new Date());
+    const { code } = store.createInvite({ name: "Bob", role: "developer" }, new Date());
     const c = connection({ code });
     const welcomed = once<{ token?: string; developer: { name: string } }>(c, "welcome");
     c.start();
     const w = await welcomed;
-    expect(w.developer.name).toBe("Adrian");
+    expect(w.developer.name).toBe("Bob");
     expect(w.token).toBeTruthy();
 
     // The host restarts on the same port: the client comes back by itself, now with its token.
@@ -73,24 +73,24 @@ describe("connection", () => {
   });
 
   it("answers state queries, built-in and custom", async () => {
-    const { code } = store.createInvite({ name: "Adrian", role: "developer" }, new Date());
+    const { code } = store.createInvite({ name: "Bob", role: "developer" }, new Date());
     const c = connection({ code }, { stateHandlers: { checkout: () => ({ commit: "abc123" }) } });
     const welcomed = once(c, "welcome");
     c.start();
     await welcomed;
-    expect(await host.query("Adrian", "client")).toMatchObject({ name: "huddle-client", protocol: PROTOCOL_VERSION });
-    expect(await host.query("Adrian", "checkout")).toEqual({ commit: "abc123" });
-    await expect(host.query("Adrian", "weather")).rejects.toThrow("can't answer");
+    expect(await host.query("Bob", "client")).toMatchObject({ name: "huddle-client", protocol: PROTOCOL_VERSION });
+    expect(await host.query("Bob", "checkout")).toEqual({ commit: "abc123" });
+    await expect(host.query("Bob", "weather")).rejects.toThrow("can't answer");
   });
 
   it("makes owner requests and gets status updates", async () => {
-    const { code } = store.createInvite({ name: "Puya", role: "owner" }, new Date());
+    const { code } = store.createInvite({ name: "Alice", role: "owner" }, new Date());
     const c = connection({ code });
     const welcomed = once(c, "welcome");
     c.start();
     await welcomed;
-    const reply = await c.request({ type: "invite.create", name: "Adrian", role: "developer" });
-    expect(reply).toMatchObject({ type: "invite.code", developer: "Adrian" });
+    const reply = await c.request({ type: "invite.create", name: "Bob", role: "developer" });
+    expect(reply).toMatchObject({ type: "invite.code", developer: "Bob" });
     await expect(c.request({ type: "developer.revoke", developer: "Nobody" })).rejects.toThrow("no developer named Nobody");
 
     const paused = once<{ state: string }>(c, "status");
@@ -108,8 +108,8 @@ describe("config", () => {
 
   it("keeps tokens per host in a private file and forgets them", () => {
     process.env.HUDDLE_CLIENT_HOME = mkdtempSync(join(tmpdir(), "huddle-client-"));
-    rememberHost("ws://a:7420/ws", { token: "t1", name: "Adrian", role: "developer", joinedAt: "2026-12-29T00:00:00Z" });
-    rememberHost("ws://b:7420/ws", { token: "t2", name: "Adrian", role: "developer", joinedAt: "2026-12-29T00:00:00Z" });
+    rememberHost("ws://a:7420/ws", { token: "t1", name: "Bob", role: "developer", joinedAt: "2026-12-29T00:00:00Z" });
+    rememberHost("ws://b:7420/ws", { token: "t2", name: "Bob", role: "developer", joinedAt: "2026-12-29T00:00:00Z" });
     expect(loadConfig().defaultHost).toBe("ws://b:7420/ws");
     const file = join(process.env.HUDDLE_CLIENT_HOME, "hosts.json");
     expect(JSON.parse(readFileSync(file, "utf8")).hosts["ws://a:7420/ws"].token).toBe("t1");

@@ -240,7 +240,7 @@ function AddProject() {
   return (
     <div className="card stack">
       <h2>Add a project</h2>
-      <input type="text" placeholder="Its name, e.g. PuyaCraft" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
+      <input type="text" placeholder="Its name, e.g. Game" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
       <div className="row" style={{ flexWrap: "nowrap" }}>
         <input type="text" placeholder="Its root folder (a git repository with a remote)" value={root} onChange={(e) => setRoot(e.target.value)} aria-label="Root folder" />
         <button

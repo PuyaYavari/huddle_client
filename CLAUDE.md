@@ -28,6 +28,6 @@ Electron 45 desktop app, TypeScript (strict), React 19 for the window, electron-
 
 ## Commands
 - In `../host`: `npm install && npm run build` first; in `../hub`: `npm install && npx tsc -p .` (the service test uses the hub).
-- `npm install` (npm 12 runs only the install scripts in `allowScripts`; after a fresh install run `node node_modules/electron/install.js` if Electron's binary is missing). On Puya's machine put caches on D: (`npm_config_cache=D:\npm-cache`, `ELECTRON_CACHE=D:\ElectronCache`, `ELECTRON_BUILDER_CACHE=D:\ElectronBuilderCache`).
+- `npm install` (npm 12 runs only the install scripts in `allowScripts`; after a fresh install run `node node_modules/electron/install.js` if Electron's binary is missing). Machine-specific build notes (e.g. caches on another drive): `CLAUDE.local.md`.
 - `npm test` (typecheck + Vitest), `npm run dev` (the app with hot reload), `npm run build:app` and `npm run build:mobile`, then `npx playwright test` (end to end; the phone test uses the installed Edge).
 - `npm run dist` then `npm run build:mobile`: `release/Huddle-Setup-<version>.exe` and `out/mobile`. Then on the hub machine `node ../hub/dist/cli.js publish-app` puts the installer on the hub's download page, offers it to connected apps, and swaps in the phone app (phones load it the next time they open). Raise `version` in `package.json` (and `CLIENT_VERSION` in `src/core/connection.ts`) for each published build.

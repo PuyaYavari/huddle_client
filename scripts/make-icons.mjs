@@ -1,6 +1,6 @@
 // Draws the app's icons as PNGs (client 0004): a rounded square with a hub and its team (the
 // host in the middle, white, joined by lines to three lighter developer dots), in blue (normal),
-// orange (something waits for you) and grey (offline). Chosen by Puya on 2026-12-30 over speech
+// orange (something waits for you) and grey (offline). Chosen by Alice on 2026-12-30 over speech
 // bubbles, a huddle ring and a plain H (the first icon, two figures joined into an H, read badly).
 // Run: node scripts/make-icons.mjs. No dependencies: a tiny PNG writer with zlib.
 import { writeFileSync } from "node:fs";
