@@ -901,3 +901,98 @@ describe("the PC and the phone (client 0007)", () => {
     expect(screen.getByRole("list", { name: "Plan order" })).toBeTruthy();
   });
 });
+
+describe("agent activity (client 0008)", () => {
+  const doc = "mod/features/0008-offline-life/README.md";
+  const agentsMsg = (owner: boolean) => ({
+    type: "agents" as const,
+    id: "a",
+    replyTo: "x",
+    agents: [],
+    feature: doc,
+    notes: [{ feature: doc, at: now, text: "Mind hooks done; starting the catch-up" }],
+    ...(owner ? { steps: [{ agent: "builder" as const, at: now, text: "edited Needs.java (+40 −3)" }], runs: [{ agent: "builder" as const, feature: doc, startedAt: now, tokensIn: 12000, tokensOut: 3400, cost: 1.25 }] } : {}),
+  });
+  function withBuilder(role: "owner" | "developer", lastStepAgoMs = 1000) {
+    const c = planningHost(role);
+    const base = c.t.reply!;
+    c.t.reply = (m) => (m.type === "agents.get" ? agentsMsg(role === "owner") : base(m));
+    const since = new Date(Date.now() - 600_000).toISOString();
+    c.s.handle({
+      type: "status",
+      id: "s",
+      state: "running",
+      online: [],
+      agents: [{ agent: "builder", state: "working", feature: doc, since, lastStep: { text: "edited Needs.java (+40 −3)", at: new Date(Date.now() - lastStepAgoMs).toISOString() } }],
+    } as never);
+    return c;
+  }
+
+  it("shows the builder's step in the status bar, and 'thinking' when it's quiet", async () => {
+    const { s } = withBuilder("developer");
+    await show(fakeApi(s).api);
+    expect(screen.getByRole("button", { name: /Builder: edited Needs\.java \(\+40 −3\) · 0008 offline life/ })).toBeTruthy();
+    cleanup();
+    const quiet = withBuilder("developer", 180_000);
+    await show(fakeApi(quiet.s).api);
+    expect(screen.getByRole("button", { name: /Builder: thinking \(3 min since the last step\)/ })).toBeTruthy();
+  });
+
+  it("opens the panel: developers see the notes, owners also the steps and usage", async () => {
+    const dev = withBuilder("developer");
+    await show(fakeApi(dev.s).api);
+    fireEvent.click(screen.getByRole("button", { name: /^Builder:/ }));
+    await act(() => tick(10));
+    const panel = screen.getByRole("dialog", { name: "Agents" });
+    expect(within(panel).getByText(/Mind hooks done/)).toBeTruthy();
+    expect(within(panel).queryByRole("heading", { name: "Steps" })).toBeNull();
+    expect(within(panel).queryByRole("heading", { name: "Usage" })).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Agents" })).toBeNull();
+    cleanup();
+    const owner = withBuilder("owner");
+    await show(fakeApi(owner.s).api);
+    fireEvent.click(screen.getByRole("button", { name: /^Builder:/ }));
+    await act(() => tick(10));
+    const p2 = screen.getByRole("dialog", { name: "Agents" });
+    expect(within(p2).getByRole("heading", { name: "Steps" })).toBeTruthy();
+    expect(within(p2).getAllByText(/edited Needs\.java/).length).toBeGreaterThan(0);
+    expect(within(p2).getByText(/12,000 in, 3,400 out · \$1.25/)).toBeTruthy();
+    expect(owner.t.last("agents.get")).toBeTruthy();
+  });
+
+  it("marks the feature being built in Progress, with its notes a click away", async () => {
+    const { s, t } = withBuilder("developer");
+    // The overview's documents for mod/0008 point at the builder's feature.
+    const base = t.reply!;
+    t.reply = (m) => (m.type === "overview.get" ? { type: "overview", id: "o", replyTo: "x", features: FEATURES.map((f) => (f.key === "mod/0008" ? { ...f, docs: [doc] } : f)), order: ["product/0003"], building: false } : base(m));
+    await s.refreshOverview();
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: "Progress" }));
+    expect(within(screen.getByRole("button", { name: /Villager AI/ })).getByText("Building")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Villager AI/ }));
+    fireEvent.click(screen.getByRole("button", { name: /mod\/0008 Offline life/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Progress notes" }));
+    await act(() => tick(10));
+    expect(within(screen.getByRole("dialog", { name: "Agents" })).getByText(/Mind hooks done/)).toBeTruthy();
+    expect(t.last("agents.get")).toMatchObject({ feature: doc });
+  });
+
+  it("shows 'Building' on the project card", async () => {
+    const hub: HubState = {
+      address: "ws://100.1.2.3:7420/ws",
+      connection: "connected",
+      person: { id: 1, name: "Bob", hubOwner: false },
+      projects: [{ id: "game", name: "Game", role: "developer", state: "running", waiting: 0, activity: "building" }],
+      drafts: [],
+      view: null,
+      current: null,
+      notice: null,
+      newApp: null,
+      devices: [],
+      phones: null,
+    };
+    await show(fakeApi(null, { phase: "picker", hub }).api);
+    expect(within(screen.getByRole("listitem")).getByText("Building")).toBeTruthy();
+  });
+});

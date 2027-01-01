@@ -299,3 +299,7 @@ body {
   height: 100dvh;
   overflow: hidden;
 }
+/* Client 0008: the agents line under the title; the panel fills the screen. */
+.shell.phone .agents-bar { padding: 4px 12px; border-bottom: 1px solid var(--line, #8884); font-size: 13px; }
+.shell.phone .agents-line { display: flex; width: 100%; max-width: 100%; min-height: 0; }
+.shell.phone .agents-panel { width: 100vw; border-left: none; padding-top: max(14px, env(safe-area-inset-top)); }

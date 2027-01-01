@@ -4,7 +4,7 @@
 // button), dialogs, start with Windows, and updates from the host (decisions 6, 9).
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, shell, Tray } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, shell, Tray } from "electron";
 import updaterPkg from "electron-updater";
 import { CALLS, CHANNEL, type CallName, type HuddleApi } from "../shared/api.js";
 import { ClientService, defaultPlace } from "./service.js";
@@ -147,6 +147,16 @@ autoUpdater.on("update-downloaded", () => service.setUpdate({ state: "ready" }))
 autoUpdater.on("error", (e) => service.setUpdate({ state: "error", error: e.message }));
 
 service.on("updateSource", pointUpdater);
+// A build ready to try, or the agents stopped (client 0008, product 0007 decision 4).
+service.on("notice", (n) => {
+  if (!Notification.isSupported()) return;
+  const note = new Notification({ title: n.title, body: n.text });
+  note.on("click", () => {
+    showWindow();
+    void service.openProject(n.projectId);
+  });
+  note.show();
+});
 
 // ---- the bridge (client 0004 "Design") --------------------------------------------------
 

@@ -26,6 +26,8 @@ export interface ServiceEvents {
   changed: [];
   /** The hub has a newer app (or this one is too old): index.ts points the updater at the hub. */
   updateSource: [source: { host: string; token: string }];
+  /** A build is ready to try, or the agents stopped (client 0008): index.ts shows a notification. */
+  notice: [notice: { projectId: string; title: string; text: string }];
 }
 
 const DEFAULT_SETTINGS: Settings = { startWithWindows: false, theme: "system" };
@@ -329,6 +331,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
       }
     } else if (m.type === "hub.devices") {
       this.hubState = { ...this.hubState, devices: m.devices };
+    } else if (m.type === "hub.notice") {
+      this.emit("notice", { projectId: m.projectId, title: `${this.cardName(m.projectId)}: ${m.kind === "built" ? "ready to try" : "stopped"}`, text: m.text });
     } else if (m.type === "app.available" && this.entry) {
       if (m.version !== this.appVersion) this.hubState = { ...this.hubState, newApp: m.version };
       this.emit("updateSource", { host: this.entry.address, token: this.entry.token });

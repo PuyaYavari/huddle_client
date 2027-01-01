@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import type { HubState, Snapshot } from "../../shared/api";
 import { api, useSnapshot } from "./api";
+import { AgentsLine, AgentsPanel } from "./screens/Agents";
 import { Changes } from "./screens/Changes";
 import { InUseElsewhere, PcWaitedBanner, WaitingForPcCard } from "./screens/Devices";
 import { Commands } from "./screens/Commands";
@@ -78,6 +79,8 @@ function Shell({ snap }: { snap: Snapshot }) {
   const isOwner = s?.me?.role === "owner";
   const hubOwner = hub.person?.hubOwner === true;
   const [drawer, setDrawer] = useState(false);
+  /** The agents panel: closed (null), or open, optionally about one feature (client 0008). */
+  const [agentsOpen, setAgentsOpen] = useState<{ feature?: string } | null>(null);
   const go = (to: Section) => {
     setSection(to);
     setDrawer(false);
@@ -138,6 +141,11 @@ function Shell({ snap }: { snap: Snapshot }) {
           <span className="topbar-title">{title}</span>
         </header>
       )}
+      {phone && s && (s.status?.agents?.length ?? 0) > 0 && (
+        <div className="agents-bar">
+          <AgentsLine s={s} open={() => setAgentsOpen({})} />
+        </div>
+      )}
       <div className="banners">
         {s && <Banners snap={snap} go={go} />}
         {!phone && s && <PcWaitedBanner items={pcWaiting} go={go} />}
@@ -187,6 +195,7 @@ function Shell({ snap }: { snap: Snapshot }) {
             {section === "progress" && (
               <Progress
                 s={s}
+                openAgents={(feature) => setAgentsOpen({ feature })}
                 discuss={(key) => {
                   setSection("planning");
                   setPlanDetail(true);
@@ -199,7 +208,8 @@ function Shell({ snap }: { snap: Snapshot }) {
           </>
         )}
       </main>
-      {!phone && <StatusBar snap={snap} openSettings={() => setSection("settings")} />}
+      {!phone && <StatusBar snap={snap} openSettings={() => setSection("settings")} openAgents={() => setAgentsOpen({})} />}
+      {s && agentsOpen && <AgentsPanel s={s} feature={agentsOpen.feature} close={() => setAgentsOpen(null)} />}
     </div>
   );
 }
@@ -386,7 +396,7 @@ function UpdateRequired({ snap }: { snap: Snapshot }) {
   );
 }
 
-function StatusBar({ snap, openSettings }: { snap: Snapshot; openSettings: () => void }) {
+function StatusBar({ snap, openSettings, openAgents }: { snap: Snapshot; openSettings: () => void; openAgents: () => void }) {
   const s = snap.session;
   const hub = snap.hub;
   const where = hub?.address.replace(/^ws:\/\/|\/ws$/g, "") ?? "";
@@ -417,6 +427,7 @@ function StatusBar({ snap, openSettings }: { snap: Snapshot; openSettings: () =>
         <span className={`dot ${state.dot}`} />
         {state.text}
       </span>
+      {s?.connection === "connected" && <AgentsLine s={s} open={openAgents} />}
       {s?.status && <span>Online: {s.status.online.map((d) => d.name).join(", ") || "nobody"}</span>}
       {s?.me ? (
         <span>

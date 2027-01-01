@@ -120,7 +120,7 @@ export interface JoinRequest {
 }
 
 export type OwnerRequest = WithoutId<
-  Extract<ClientMessage, { type: "invite.create" | "developer.revoke" | "developers.list" | "queue.list" | "question.handOn" | "activity.list" | "jobs.list" | "job.cancel" | "plan.history" | "questions.byFeature" }>
+  Extract<ClientMessage, { type: "invite.create" | "developer.revoke" | "developers.list" | "queue.list" | "question.handOn" | "activity.list" | "jobs.list" | "job.cancel" | "plan.history" | "questions.byFeature" | "agents.get" }>
 >;
 
 /** The hub owner's requests (hub 0001 decision 11). */

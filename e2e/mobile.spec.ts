@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { WebSocket } from "ws";
+import { AgentActivity } from "../../host/server/dist/activity.js";
 import { Desk } from "../../host/server/dist/desk.js";
 import { Host } from "../../host/server/dist/host.js";
 import { Store } from "../../host/server/dist/store.js";
@@ -27,6 +28,7 @@ test.describe.configure({ mode: "serial", timeout: 90_000 });
 let hub: Hub;
 let hubStore: HubStore;
 let desk: Desk;
+let activity: AgentActivity;
 let base: string;
 let pcToken: string;
 let personId: number;
@@ -70,6 +72,11 @@ test.beforeAll(async () => {
         const host = new Host({ store, listen: [{ host: "127.0.0.1", port: 0 }], codebase: project.root, desk, hubKey });
         // As the host's CLI does (host 0008 decision 6).
         host.setWaitingForPc((id) => desk.waitingForPc(id).map((q) => ({ kind: "question" as const, title: q.title, reason: q.reason, since: q.since, yours: q.yours })));
+        // And the agents' activity (host 0009).
+        activity = new AgentActivity({ store });
+        host.use(activity);
+        host.setAgents(() => activity.agents());
+        activity.on("changed", () => host.agentsChanged());
         return host;
       }),
   });
@@ -160,6 +167,31 @@ test("the drawer has the phone's sections, without Commands and Changes", async 
   await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(27, 29, 33)");
+});
+
+test("shows what the builder is doing under the title, and its panel fills the screen (client 0008)", async () => {
+  const doc = "mod/features/0008-offline-villager-life/README.md";
+  activity.runStarted("builder", doc);
+  activity.step("builder", "Edit", { file_path: "src/main/java/com/example/villager/NeedsAndMoodsAndEverythingElse.java", old_string: "a", new_string: "b\nc" });
+  activity.note(doc, "Mind engine hooks done; starting the offline catch-up, which replays the hours a village wasn't loaded.");
+  const line = page.locator(".agents-bar .agents-line");
+  await expect(line).toContainText("Builder: edited NeedsAndMoodsAndEverythingElse.java", { timeout: 15_000 });
+  await shot("5-agents-line");
+  const bar = await page.evaluate(() => document.querySelector(".agents-bar")!.scrollWidth - document.querySelector(".agents-bar")!.clientWidth);
+  expect(bar).toBe(0);
+  await line.click();
+  const panel = page.getByRole("dialog", { name: "Agents" });
+  await expect(panel).toContainText("Mind engine hooks done");
+  await expect(panel.getByRole("heading", { name: "Usage" })).toBeVisible(); // Alice owns the project
+  await shot("6-agents-panel");
+  const fit = await page.evaluate(() => {
+    const p = document.querySelector(".agents-panel") as HTMLElement;
+    return { sideways: p.scrollWidth - p.clientWidth, width: Math.round(p.getBoundingClientRect().width) };
+  });
+  expect(fit).toEqual({ sideways: 0, width: 390 });
+  await panel.getByRole("button", { name: "Close" }).click();
+  activity.runEnded("builder", { tokensIn: 10, tokensOut: 5, cost: 0.01 });
+  await expect(page.locator(".agents-bar")).toHaveCount(0, { timeout: 15_000 });
 });
 
 test("asks for the fingerprint when it opens again, with no QR", async () => {

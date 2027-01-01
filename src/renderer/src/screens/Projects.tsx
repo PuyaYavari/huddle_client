@@ -49,6 +49,7 @@ export function Picker({ hub, openHub }: { hub: HubState; openHub?: () => void }
             <div className="small">
               <span className={`dot ${stateDot(p.state)}`} />
               {STATE_TEXT[p.state]}
+              {p.activity && <span className="pill ok activity">{p.activity === "building" ? "Building" : "Lead working"}</span>}
             </div>
             {hub.drafts.includes(p.id) && <div className="small muted">Unsent answers</div>}
             {p.waitingForPc ? <div className="small">{p.waitingForPc} waiting for your PC</div> : null}
@@ -95,6 +96,7 @@ export function Switcher({ hub, current }: { hub: HubState; current: string | nu
             >
               <span className={`dot ${stateDot(p.state)}`} />
               <span className="grow">{p.name}</span>
+              {p.activity && <span className="small muted">{p.activity === "building" ? "building" : "lead working"}</span>}
               {hub.drafts.includes(p.id) && <span className="draft-dot" title="Unsent answers" />}
               {p.waiting > 0 && <span className="badge warn">{p.waiting}</span>}
             </button>

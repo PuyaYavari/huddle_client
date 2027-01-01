@@ -257,6 +257,9 @@ export class MobileService implements HuddleApi {
       this.hubState = { ...this.hubState, view: m.view };
     } else if (m.type === "hub.devices") {
       this.hubState = { ...this.hubState, devices: m.devices };
+    } else if (m.type === "hub.notice") {
+      // In the app the hub tells the phone instead of a push (client 0008).
+      this.hubState = { ...this.hubState, notice: `${this.cardName(m.projectId)}: ${m.text}` };
     }
     this.changed();
   }

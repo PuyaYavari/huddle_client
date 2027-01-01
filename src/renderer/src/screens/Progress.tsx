@@ -2,11 +2,29 @@
 // features in three tabs, product features with their project features inside, each with a
 // bar (milestones done / total) and unanswered / total questions; a row expands in place to
 // its description, checklist and project features. Changed features are highlighted.
-import { useState } from "react";
-import type { FeatureView } from "@huddle/protocol";
+import { createContext, useContext, useState } from "react";
+import type { AgentStatus, FeatureView } from "@huddle/protocol";
 import type { SessionState } from "../../../core/session";
 import { api } from "../api";
+import { agentText } from "./Agents";
 import { Markdown } from "./Markdown";
+
+/** The builder at work, and how to open the agents panel on a feature (client 0008). */
+const Building = createContext<{ builder?: AgentStatus; open: (feature: string) => void }>({ open: () => {} });
+
+function samePath(a: string, b: string): boolean {
+  const n = (p: string) => p.replace(/\\/g, "/").replace(/^\.?\//, "").toLowerCase();
+  const x = n(a);
+  const y = n(b);
+  return x === y || x.endsWith(`/${y}`) || y.endsWith(`/${x}`);
+}
+
+/** Whether the builder works on this feature or one of its project features. */
+export function buildingOn(f: FeatureView, all: FeatureView[], feature: string | undefined): boolean {
+  if (!feature) return false;
+  if (f.docs.some((d) => samePath(d, feature))) return true;
+  return all.some((c) => c.parent === f.key && buildingOn(c, all, feature));
+}
 
 export type ProgressTab = "progress" | "notStarted" | "complete";
 
@@ -62,6 +80,9 @@ function statusClass(status: string): string {
 function Row({ f, all, highlight, isOwner, discuss, depth = 0 }: { f: FeatureView; all: FeatureView[]; highlight: string[]; isOwner: boolean; discuss: (key: string) => void; depth?: number }) {
   const [open, setOpen] = useState(false);
   const children = all.filter((c) => c.parent === f.key);
+  const { builder, open: openAgents } = useContext(Building);
+  const building = builder && buildingOn(f, all, builder.feature);
+  const here = building && builder.feature && f.docs.some((d) => samePath(d, builder.feature!));
   return (
     <div className={`feature ${depth ? "child" : ""} ${highlight.includes(f.key) ? "highlight" : ""}`}>
       <button className="feature-head" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -70,6 +91,7 @@ function Row({ f, all, highlight, isOwner, discuss, depth = 0 }: { f: FeatureVie
           <span className="muted small">{f.key}</span> {f.name}
           {f.group && <span className="pill">{f.group}</span>}
         </span>
+        {building && <span className="pill ok">Building</span>}
         <span className={`pill ${statusClass(f.status)}`}>{f.status}</span>
         <Bar f={f} />
         <span className="small muted" title="unanswered / all questions">
@@ -78,6 +100,14 @@ function Row({ f, all, highlight, isOwner, discuss, depth = 0 }: { f: FeatureVie
       </button>
       {open && (
         <div className="feature-body">
+          {here && (
+            <div className="feature-building">
+              Builder: {agentText(builder, Date.now())}{" "}
+              <button className="link small" onClick={() => openAgents(builder.feature!)}>
+                Progress notes
+              </button>
+            </div>
+          )}
           {f.description ? <Markdown text={f.description} /> : <p className="muted">No description yet.</p>}
           {f.milestones.length > 0 && (
             <ul className="checklist">
@@ -109,7 +139,7 @@ function Row({ f, all, highlight, isOwner, discuss, depth = 0 }: { f: FeatureVie
   );
 }
 
-export function Progress({ s, discuss }: { s: SessionState; discuss: (key: string) => void }) {
+export function Progress({ s, discuss, openAgents }: { s: SessionState; discuss: (key: string) => void; openAgents: (feature: string) => void }) {
   const [tab, setTab] = useState<ProgressTab>("progress");
   const isOwner = s.me?.role === "owner";
   const o = s.overview;
@@ -117,7 +147,9 @@ export function Progress({ s, discuss }: { s: SessionState; discuss: (key: strin
   const counts = { progress: 0, notStarted: 0, complete: 0 };
   for (const f of tops) counts[tabOf(f)]++;
   const shown = tops.filter((f) => tabOf(f) === tab);
+  const builder = s.status?.agents?.find((a) => a.agent === "builder");
   return (
+    <Building.Provider value={{ builder, open: openAgents }}>
     <div className="stack">
       <div className="spread">
         <h1 className="page-title">Progress</h1>
@@ -158,5 +190,6 @@ export function Progress({ s, discuss }: { s: SessionState; discuss: (key: strin
         </>
       )}
     </div>
+    </Building.Provider>
   );
 }

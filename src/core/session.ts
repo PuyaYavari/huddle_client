@@ -3,7 +3,7 @@
 // them, host 0001 decision 8), collisions, the lead's replies and notices. No UI code here.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WaitingForPc, WithoutId, ClientMessage } from "@huddle/protocol";
+import type { AgentStatus, AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WaitingForPc, WithoutId, ClientMessage } from "@huddle/protocol";
 import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
 import { draftComplete, type Draft } from "./drafts.js";
@@ -17,6 +17,8 @@ export type StatusBody = {
   online: { name: string; role: Role; device?: "pc" | "phone" }[];
   /** What waits for this person's PC (host 0008 decision 6). */
   waitingForPc?: WaitingForPc[];
+  /** The project's agents at work (host 0009, client 0008). */
+  agents?: AgentStatus[];
 };
 export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
@@ -384,7 +386,7 @@ export class Session {
   handle(m: HostMessage): void {
     switch (m.type) {
       case "status":
-        return this.set({ status: { state: m.state, reason: m.reason, online: m.online, ...(m.waitingForPc ? { waitingForPc: m.waitingForPc } : {}) } });
+        return this.set({ status: { state: m.state, reason: m.reason, online: m.online, ...(m.waitingForPc ? { waitingForPc: m.waitingForPc } : {}), ...(m.agents?.length ? { agents: m.agents } : {}) } });
       case "waiting":
         return this.set({ waiting: { count: m.count, topics: m.topics } });
       case "batch":
@@ -794,7 +796,7 @@ export class Session {
 
   /** Owner requests from the app's Owner section (client 0004 decision 6): the reply, or an error. */
   async ownerRequest(message: WithoutId<ClientMessage>): Promise<HostMessage | { error: string }> {
-    const allowed = ["invite.create", "developer.revoke", "developers.list", "queue.list", "question.handOn", "activity.list", "jobs.list", "job.cancel", "plan.history", "questions.byFeature"];
+    const allowed = ["invite.create", "developer.revoke", "developers.list", "queue.list", "question.handOn", "activity.list", "jobs.list", "job.cancel", "plan.history", "questions.byFeature", "agents.get"];
     if (!allowed.includes(message.type)) return { error: `not an owner request: ${message.type}` };
     try {
       return await this.transport.request(message);

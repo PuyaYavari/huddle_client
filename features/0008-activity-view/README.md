@@ -20,6 +20,14 @@ Show people what the agents are doing: always in the status bar, in a details pa
 ## Database
 No database changes.
 
+## What was built (app 0.6.0)
+- `src/renderer/src/screens/Agents.tsx`: `agentLine` / `agentText` ("Builder: edited Needs.java · 0008 offline villager life"; "thinking (3 min since the last step)" after 20 s without a step; "waiting for …"; "paused: …"), `AgentsLine` (the status bar on the PC, a line under the title on the phone; nothing when both agents are idle) and `AgentsPanel` (over the screen, full width on the phone; both agents, the progress notes, and for owners the steps and each run's tokens and cost with the 7-day total). It asks `agents.get` when it opens and again when the status changes.
+- Progress: the feature being built (and its product feature) shows **Building**; the feature opens to the builder's status and a link to its notes.
+- Project cards show **Building** / **Lead working**, the switcher a small "building" / "lead working".
+- `hub.notice`: a Windows notification on the PC (click opens the project), the in-app notice on the phone.
+- The session keeps `status.agents`; `agents.get` is one of the requests the window may send.
+- Tests: `test/screens.test.tsx` "agent activity" (the line and "thinking", the panel for a developer and an owner, Progress, the card); `e2e/mobile.spec.ts` checks the phone's line and panel fit the screen.
+
 ## Open questions
 None left.
 
