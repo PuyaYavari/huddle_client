@@ -70,6 +70,16 @@
 .shell.phone button {
   min-height: 40px;
 }
+/* a row of actions wraps as a whole; a button never breaks inside its label */
+.shell.phone .spread {
+  flex-wrap: wrap;
+}
+.shell.phone .spread > .row:last-child {
+  margin-left: auto;
+}
+.shell.phone .spread button {
+  white-space: nowrap;
+}
 .shell.phone .project-grid {
   grid-template-columns: 1fr;
 }
