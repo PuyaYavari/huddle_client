@@ -73,3 +73,4 @@ No database. On the phone: the sign-in, the passkey's id and drafts per project 
 | [e90041a](https://github.com/PuyaYavari/huddle_hub/commit/e90041ae7e0870182ff42575302338799b5b6fbf) (hub) | 2027-01-01 | | waitingForPc on cards, GET /api/cards |
 | [afe0c1d](https://github.com/PuyaYavari/huddle_host/commit/afe0c1d8803bc50758960c4e439bdcf5528161ee) (host) | 2027-01-01 | | PC-waiting counts to the hub; status refresh on question changes |
 | [4f1d5b4](https://github.com/PuyaYavari/huddle_client/commit/4f1d5b4551d6707b8c4a9b7f26e79ff682d7c5b9) | 2027-01-01 | 0.5.1 | Phone fixes after trying it: lock keeps the page, Unlock, theme, Planning panes, stacked tables |
+| [7795643](https://github.com/PuyaYavari/huddle_client/commit/7795643b9dfd7f32a38ef98b84cd10a4419cf70b) | 2027-01-01 | | Devices one per line; plan labels on one line |
