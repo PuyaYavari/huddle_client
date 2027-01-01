@@ -10,6 +10,6 @@ One folder per feature, numbered in the order the features were started, like a 
 | 0004 | [Desktop app](0004-desktop-app/README.md) | Done | 2026-12-29 | The Electron app replacing the terminal client. |
 | 0005 | [Progress and planning](0005-progress-and-planning/README.md) | Done | 2026-12-30 | Progress and Planning sections; the owner’s open questions by feature. |
 | 0006 | [Projects](0006-projects/README.md) | Done | 2027-01-01 | Sign-in at the hub, the project picker and switcher, the hub owner's view. |
-| 0007 | [Mobile](0007-mobile/README.md) | Discussing | 2027-01-01 | The phone's web app from the same components; the PC app's side of phones. |
+| 0007 | [Mobile](0007-mobile/README.md) | In progress (Puya) | 2027-01-01 | The phone's web app from the same components; the PC app's side of phones. |
 
 Product-wide decisions: `../../CLAUDE.md`. Product features: `../../features/`.
