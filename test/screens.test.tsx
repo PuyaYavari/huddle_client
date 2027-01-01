@@ -996,3 +996,31 @@ describe("agent activity (client 0008)", () => {
     expect(within(screen.getByRole("listitem")).getByText("Building")).toBeTruthy();
   });
 });
+
+describe("build jobs (client 0008 decision 7)", () => {
+  it("says why a job failed and opens to the end of its output", async () => {
+    const { s, t } = connected("owner");
+    t.reply = (m) =>
+      m.type === "jobs.list"
+        ? {
+            type: "jobs",
+            id: "j",
+            replyTo: "x",
+            jobs: [
+              { id: 3, queuedBy: "builder", what: "gradlew test", state: "done", queuedAt: now, exitCode: 1, tail: "OfflineLifeTest > earlierHungerIsNotFedForFree() FAILED\n53 tests completed, 1 failed" },
+              { id: 4, queuedBy: "builder", what: "gradlew runGameTestServer", state: "running", queuedAt: now, exitCode: null },
+            ],
+          }
+        : m.type === "messages.history"
+          ? { type: "messages", id: "m", replyTo: "x", entries: [] }
+          : { type: "ok", id: "r", replyTo: "x" };
+    await show(fakeApi(s).api);
+    fireEvent.click(screen.getByRole("button", { name: /^Owner/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Build( jobs)?$/ }));
+    await act(() => tick(10));
+    expect(screen.getByText("1 test failed: earlierHungerIsNotFedForFree")).toBeTruthy();
+    expect(screen.getByText(/53 tests completed, 1 failed/)).toBeTruthy(); // inside the closed <details>, in the page
+    expect(screen.getByText("The output shows here when it's done.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+});

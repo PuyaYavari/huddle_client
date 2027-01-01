@@ -286,3 +286,9 @@ select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid 
 .agents-panel .agent { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; overflow-wrap: anywhere; }
 .agent-notes, .agent-steps, .agent-runs { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .feature-building { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: var(--accent-soft); overflow-wrap: anywhere; }
+/* Client 0008 decision 7: build jobs open to the end of their output; a failed one says why. */
+.jobs { display: flex; flex-direction: column; }
+.job { border-top: 1px solid var(--line); padding: 8px 0; min-width: 0; }
+.job summary { cursor: pointer; overflow-wrap: anywhere; }
+.job-reason { color: var(--bad); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.job-tail { max-width: 100%; box-sizing: border-box; max-height: 320px; overflow: auto; font-size: 11px; background: var(--code); padding: 8px; border-radius: 6px; white-space: pre; margin: 6px 0; }

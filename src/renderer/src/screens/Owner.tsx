@@ -6,6 +6,7 @@ import type { HostMessage } from "@huddle/protocol";
 import type { SessionState } from "../../../core/session";
 import type { OwnerRequest } from "../../../shared/api";
 import { api } from "../api";
+import { failureReason } from "./jobReason";
 
 type Tab = "approvals" | "questions" | "activity" | "jobs";
 
@@ -203,35 +204,36 @@ function Jobs() {
       {error && <div className="error">{error}</div>}
       {data && data.jobs.length === 0 && <p className="muted">No build jobs.</p>}
       {data && data.jobs.length > 0 && (
-        <table>
-          <tbody>
-            {data.jobs.map((j) => (
-              <tr key={j.id}>
-                <td className="meta">#{j.id}</td>
-                <td>{j.what}</td>
-                <td className="meta">{j.queuedBy}</td>
-                <td className="meta">
-                  {j.state}
-                  {j.exitCode !== null ? ` (exit ${j.exitCode})` : ""}
-                </td>
-                <td className="small muted meta">{new Date(j.queuedAt).toLocaleString()}</td>
-                <td>
-                  {(j.state === "waiting" || j.state === "running") && (
-                    <button
-                      className="danger"
-                      onClick={async () => {
-                        await api().ownerRequest({ type: "job.cancel", jobId: j.id });
-                        void reload();
-                      }}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="jobs">
+          {data.jobs.map((j) => {
+            const failed = j.state === "done" && j.exitCode !== 0;
+            const reason = failed && j.tail ? failureReason(j.tail) : null;
+            return (
+              <details key={j.id} className={`job ${failed ? "failed" : ""}`}>
+                <summary>
+                  <span className="meta">#{j.id}</span> <span className="job-what">{j.what}</span>
+                  <div className="small muted">
+                    {j.queuedBy} · {j.state}
+                    {j.exitCode !== null ? ` (exit ${j.exitCode})` : ""} · {new Date(j.queuedAt).toLocaleString()}
+                  </div>
+                  {reason && <div className="job-reason">{reason}</div>}
+                </summary>
+                {j.tail ? <pre className="job-tail">{j.tail}</pre> : <p className="muted small">{j.state === "done" ? "No output." : "The output shows here when it's done."}</p>}
+                {(j.state === "waiting" || j.state === "running") && (
+                  <button
+                    className="danger"
+                    onClick={async () => {
+                      await api().ownerRequest({ type: "job.cancel", jobId: j.id });
+                      void reload();
+                    }}
+                  >
+                    Cancel
+                  </button>
+                )}
+              </details>
+            );
+          })}
+        </div>
       )}
     </div>
   );
