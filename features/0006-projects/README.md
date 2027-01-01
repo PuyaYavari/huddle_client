@@ -44,3 +44,4 @@ The app's config moves from one entry per host to one hub entry (address, token,
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|
+| [55a7081](https://github.com/PuyaYavari/huddle_client/commit/55a7081e4215dfc6e54599a02e481a4722e92858) | 2027-01-01 | | Projects through the hub: sign-in, picker, switcher, starting, Hub section, carry-over; app 0.4.0 |
