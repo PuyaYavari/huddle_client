@@ -41,9 +41,14 @@
   transition: transform 0.18s ease-out;
   z-index: 20;
   overflow-y: auto;
+  overflow-x: hidden;
   padding-top: env(safe-area-inset-top);
   background: var(--sidebar, var(--bg, #222));
   box-shadow: 0 0 24px #0006;
+}
+/* the project menu stays inside the drawer (on the PC it reaches over the page) */
+.shell.phone .switcher-menu {
+  right: 0;
 }
 .shell.phone.drawer-open .sidebar {
   transform: none;

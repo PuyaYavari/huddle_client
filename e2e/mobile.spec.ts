@@ -137,6 +137,21 @@ test("the drawer has the phone's sections, without Commands and Changes", async 
   await expect(nav.getByRole("button", { name: /^Hub/ })).toBeVisible();
   await page.waitForTimeout(400); // the drawer slides in
   await shot("3-drawer");
+  // The drawer scrolls only up and down: nothing in it is wider than the drawer.
+  const sideways = await page.evaluate(() => {
+    const bar = document.querySelector(".sidebar") as HTMLElement;
+    const wide = [...bar.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > bar.getBoundingClientRect().right + 0.5).map((e) => `${e.tagName}.${e.className}`);
+    return { scroll: bar.scrollWidth - bar.clientWidth, wide };
+  });
+  expect(sideways).toEqual({ scroll: 0, wide: [] });
+  await page.locator(".sidebar .switcher-button").click();
+  const opened = await page.evaluate(() => {
+    const bar = document.querySelector(".sidebar") as HTMLElement;
+    const wide = [...bar.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > bar.getBoundingClientRect().right + 0.5).map((e) => `${e.tagName}.${e.className}`);
+    return { scroll: bar.scrollWidth - bar.clientWidth, wide };
+  });
+  await page.locator(".sidebar .switcher-button").click();
+  expect(opened).toEqual({ scroll: 0, wide: [] });
   await nav.getByRole("button", { name: /^Settings/ }).click();
   await expect(page.getByLabel("This phone")).toBeVisible();
   await shot("4-settings");
