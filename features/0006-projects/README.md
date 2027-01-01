@@ -19,15 +19,16 @@ The desktop app with several projects: it signs in to the hub, lets people pick 
 ## Decisions
 | # | Decision | Why |
 |---|---|---|
+| 1 | **The switcher sits on top of the sidebar; the hub owner gets a Hub section.** The top of the sidebar shows the project's name with ▾; it opens the list of projects with their badges and "All projects" (the picker). The hub owner has a **Hub** section (tabs Projects, Users, Access, Activity) next to the project's sections; a project owner's Owner section stays per project. Dropped: the hub view inside the picker screen | Recommended and chosen (2027-01-01) |
+| 2 | **While a host wakes up the app shows the project's shell** with "Starting PuyaCraft…" and a progress line, then fills in; on failure the reason and "Try again" (the hub owner also sees the last log lines). Dropped: waiting on the picker | Recommended and chosen (2027-01-01) |
+| 3 | **Switching keeps everything per project:** drafts are stored per project and come back; each project's copy is its own folder, so local changes stay there; the switcher shows a dot for projects with unsent drafts. Nothing is asked. Dropped: a confirm dialog | Recommended and chosen (2027-01-01) |
+| 4 | **The config carries over:** the entry for PuyaCraft's host (its address, token and folder) becomes the hub entry (same address and token, hub 0001 decision 6) plus PuyaCraft's folder under its project id; the "place" for new projects defaults to that folder's parent | Follows from hub 0001 decision 6 and product 0004 decisions 12 and 15 |
 
 ## Open questions
-- Where the picker and the switcher sit, and what the app shows while a host wakes up.
-- The hub owner's view: its own section or inside Owner; the access grid's layout.
-- How the existing per-host config (token, folder) carries over to the hub.
-- What happens to a project's drafts and the Changes section when switching.
+None.
 
 ## Database
-The app's config moves from one entry per host to the hub's token plus a folder per project. Details to be decided.
+The app's config moves from one entry per host to one hub entry (address, token, place) with a folder per project; drafts per project (decisions 3, 4).
 
 ## Commits
 | Commit | Date | Release | What |
