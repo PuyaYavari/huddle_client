@@ -51,3 +51,4 @@ Built 2026-12-29 with Ink 8 and React 19.
 | Commit | Date | Release | Change |
 |---|---|---|---|
 | [7c07569](https://github.com/PuyaYavari/huddle_client/commit/7c07569fbf87e5a33abf81988ec5b07103670b59) | 2026-12-29 | – | Built: Ink screens, session with drafts, tests |
+| [6f24d26](https://github.com/PuyaYavari/huddle_client/commit/6f24d26f8c1e8ded6c0460199e6d70ad75892d9d) | 2027-01-02 | 0.7.1 | Decision 5: unsent answers outlive their batch |
