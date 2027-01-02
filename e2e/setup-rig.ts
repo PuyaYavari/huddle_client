@@ -36,6 +36,8 @@ export interface Lead {
 
 export async function startRig(extra: Partial<HubOptions> & { dataDir?: string } = {}) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "huddle-setup-e2e-")));
+  // The projects' host data: never in this machine's real %LOCALAPPDATA%\\Huddle.
+  process.env.HUDDLE_HOME = join(base, "hosts");
   const github = join(base, "github").replace(/\\/g, "/");
   const place = join(base, "projects");
   const dataDir = extra.dataDir ?? join(base, "hub");
