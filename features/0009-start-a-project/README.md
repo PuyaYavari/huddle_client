@@ -1,6 +1,6 @@
 # Start a project
 
-**Status:** In progress (2027-01-02: built and tested; the real project on the owner's hub is left, product decision 18) · **Project:** client (`client/`)
+**Status:** Done (2027-01-02: the owner started a real project with it, local only; creating repositories on GitHub is tested against a fake `gh` only, not yet with real ones) · **Project:** client (`client/`)
 **Related:** host 0010 Project setup discussion, hub 0004 Starting projects
 **Product feature:** [0008 Start a project](../../../features/0008-start-a-project/README.md)
 
