@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -51,10 +51,56 @@ describe("session", () => {
     const s2 = new Session(new FakeTransport(), file);
     s2.handle(batch(7, [question(1)]));
     expect(s2.getState().batch!.drafts[1]).toEqual({ kind: "answer", choices: [], other: "half typed" });
-    const s3 = new Session(new FakeTransport(), file);
-    s3.handle(batch(8, [question(1)]));
-    expect(s3.getState().batch!.drafts[1]).toBeUndefined();
   });
+
+  it("fills an unsent answer in again when the question comes back in another batch, unless it changed (client 0002 decision 5)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "huddle-drafts-")), "drafts.json");
+    const s1 = new Session(new FakeTransport(), file);
+    s1.handle(batch(14, [question(27), question(28)]));
+    s1.setDraft(27, { kind: "answer", choices: [1] });
+    s1.setDraft(28, { kind: "answer", choices: [2] });
+    s1.handle({ type: "batch.withdrawn", id: "w", batchId: 14, questionIds: [27, 28], reason: "no answer within 60 min" });
+    expect(JSON.parse(readFileSync(file, "utf8")).drafts).toEqual({}); // nothing open: no dot in the switcher
+    const t = new FakeTransport();
+    const s2 = new Session(t, file);
+    s2.handle(batch(15, [question(27), question(28, { text: "Rewritten?" })]));
+    expect(s2.getState().batch!.drafts).toEqual({ 27: { kind: "answer", choices: [1] } });
+    // Once sent it's forgotten.
+    await s2.stopBatch();
+    const s3 = new Session(new FakeTransport(), file);
+    s3.handle(batch(16, [question(27)]));
+    expect(s3.getState().batch!.drafts).toEqual({});
+  });
+
+  it("doesn't fill a skip in again when the question is back before the submit reply, and keeps drafts when sending fails", async () => {
+    const t = new FakeTransport();
+    const s = new Session(t);
+    s.handle(batch(1, [question(1)]));
+    s.setDraft(1, { kind: "skip", reason: "later" });
+    t.reply = () => {
+      throw new Error("offline");
+    };
+    await s.submit(false);
+    s.handle(batch(1, [question(1)])); // reconnected: the same batch
+    expect(s.getState().batch!.drafts[1]).toEqual({ kind: "skip", reason: "later" });
+    t.reply = () => {
+      s.handle(batch(2, [question(1)]));
+      return { type: "ok", id: "o", replyTo: "x" };
+    };
+    await s.submit(true);
+    expect(s.getState().batch).toMatchObject({ batchId: 2, drafts: {} });
+  });
+
+  it("restores drafts saved by 0.7.0 for the same batch only", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "huddle-drafts-")), "drafts.json");
+    for (const [id, kept] of [[7, true], [8, false]] as const) {
+      writeFileSync(file, JSON.stringify({ batchId: 7, drafts: { 1: { kind: "pass" } } }));
+      const s = new Session(new FakeTransport(), file);
+      s.handle(batch(id, [question(1)]));
+      expect(s.getState().batch!.drafts[1]).toEqual(kept ? { kind: "pass" } : undefined);
+    }
+  });
+
 
   it("drops withdrawn questions, resets a draft whose options changed, and shows the lead's replies", () => {
     const s = new Session(new FakeTransport());

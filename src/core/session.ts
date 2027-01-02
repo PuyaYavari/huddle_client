@@ -151,6 +151,18 @@ export function newerVersion(a: string, b: string): boolean {
   return false;
 }
 
+/** An unsent draft, with what was asked when it was made (null: saved by an app up to 0.7.0). */
+interface KeptDraft {
+  draft: Draft;
+  as: string | null;
+  batchId: number;
+}
+
+const MAX_KEPT_DRAFTS = 100;
+
+/** What a draft answers: if any of this changes, the draft no longer fits. */
+const asked = (q: QuestionView) => JSON.stringify([q.text, q.options, q.multiSelect]);
+
 export class Session {
   private state: SessionState = {
     connection: "connecting",
@@ -174,6 +186,8 @@ export class Session {
     setup: null,
   };
   private planningVisible = false;
+  /** Unsent drafts by question, oldest first; they outlive their batch (client 0002 decision 5). */
+  private readonly kept: Map<number, KeptDraft>;
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<() => void>();
 
@@ -188,6 +202,7 @@ export class Session {
     private readonly options: SessionOptions = {},
   ) {
     this.state = { ...this.state, recommendations: this.loadRecommendations() };
+    this.kept = this.loadDrafts();
   }
 
   /** The copy to run commands in, once known: after the folder is picked, or the codebase itself on the host's computer (client 0004 decisions 16, 18). */
@@ -431,7 +446,7 @@ export class Session {
         this.notice(`${m.questionIds.length === 1 ? "A question was" : "Questions were"} taken back: ${m.reason}`, "warn");
         if (questions.length === 0) {
           this.set({ batch: null });
-          this.saveDrafts(null);
+          this.saveDrafts();
         } else this.setBatch({ ...b, questions });
         return;
       }
@@ -517,20 +532,38 @@ export class Session {
   }
 
   private receiveBatch(m: Extract<HostMessage, { type: "batch" }>): void {
-    const saved = this.loadDrafts();
-    const restored = saved && saved.batchId === m.batchId ? saved.drafts : {};
-    // Nothing is chosen for the developer (client 0004 decision 13): only drafts they made are kept.
+    // Nothing is chosen for the developer (client 0004 decision 13): only drafts they made are kept,
+    // also when the question comes back in another batch, unless it was changed (client 0002 decision 5).
     const drafts: Record<number, Draft> = {};
     for (const q of m.questions) {
-      const d = restored[q.id] ?? this.state.batch?.drafts[q.id];
-      if (d) drafts[q.id] = d;
+      const k = this.kept.get(q.id);
+      if (k && (k.as === asked(q) || (k.as === null && k.batchId === m.batchId))) drafts[q.id] = k.draft;
     }
     this.setBatch({ batchId: m.batchId, questions: m.questions, drafts });
   }
 
   private setBatch(batch: BatchState): void {
+    for (const q of batch.questions) {
+      const draft = batch.drafts[q.id];
+      this.kept.delete(q.id); // re-added last: the oldest go first when there are too many
+      if (draft) this.kept.set(q.id, { draft, as: asked(q), batchId: batch.batchId });
+    }
     this.set({ batch });
-    this.saveDrafts(batch);
+    this.saveDrafts();
+  }
+
+  /** Sends the batch's answers. Sent ones are forgotten first: a skipped question may come back before the reply does. */
+  private async sendAnswers(b: BatchState, answers: AnswerInput[], more: { next: boolean; stop?: true }): Promise<void> {
+    for (const a of answers) this.kept.delete(a.questionId);
+    try {
+      await this.transport.request({ type: "batch.answers", batchId: b.batchId, answers, ...more });
+    } catch (e) {
+      if (this.state.batch?.batchId === b.batchId) this.setBatch(this.state.batch);
+      throw e;
+    }
+    // The next batch may already be here (it can arrive right behind the reply): keep it.
+    if (this.state.batch?.batchId === b.batchId) this.set({ batch: null });
+    this.saveDrafts();
   }
 
   // ---- actions from the screens ------------------------------------------------
@@ -560,13 +593,8 @@ export class Session {
     if (!b || !this.canSubmit()) return false;
     const answers: AnswerInput[] = b.questions.map((q) => toInput(q.id, b.drafts[q.id]!));
     return this.run(async () => {
-      await this.transport.request({ type: "batch.answers", batchId: b.batchId, answers, next });
       // The next batch (or batch.none) comes as its own message.
-      // The next batch may already be here (it can arrive right behind the reply): keep it.
-      if (this.state.batch?.batchId === b.batchId) {
-        this.set({ batch: null });
-        this.saveDrafts(null);
-      }
+      await this.sendAnswers(b, answers, { next });
       this.notice(next ? "Submitted; getting the next batch…" : "Submitted.");
       return true;
     }, false);
@@ -581,11 +609,7 @@ export class Session {
     if (!b) return false;
     const answers = b.questions.filter((q) => draftComplete(q, b.drafts[q.id])).map((q) => toInput(q.id, b.drafts[q.id]!));
     return this.run(async () => {
-      await this.transport.request({ type: "batch.answers", batchId: b.batchId, answers, next: false, stop: true });
-      if (this.state.batch?.batchId === b.batchId) {
-        this.set({ batch: null });
-        this.saveDrafts(null);
-      }
+      await this.sendAnswers(b, answers, { next: false, stop: true });
       const back = b.questions.length - answers.length;
       this.notice(`Stopped: ${answers.length} sent${back ? `, ${back} given back for later or for someone else` : ""}.`);
       return true;
@@ -886,20 +910,25 @@ export class Session {
 
   // ---- drafts on disk -----------------------------------------------------------
 
-  private loadDrafts(): { batchId: number; drafts: Record<number, Draft> } | null {
-    if (!this.draftFile || !existsSync(this.draftFile)) return null;
+  private loadDrafts(): Map<number, KeptDraft> {
+    if (!this.draftFile || !existsSync(this.draftFile)) return new Map();
     try {
-      return JSON.parse(readFileSync(this.draftFile, "utf8"));
+      const f = JSON.parse(readFileSync(this.draftFile, "utf8")) as { batchId: number; drafts: Record<string, Draft>; kept?: [number, KeptDraft][] } | null;
+      // Up to 0.7.0 only the open batch's drafts were saved, without what was asked.
+      return new Map(f?.kept ?? Object.entries(f?.drafts ?? {}).map(([id, draft]) => [Number(id), { draft, as: null, batchId: f!.batchId }]));
     } catch {
-      return null;
+      return new Map();
     }
   }
 
-  private saveDrafts(batch: BatchState | null): void {
+  /** `drafts` are the open batch's (the project switcher's dot); `kept` also has those of batches taken back. */
+  private saveDrafts(): void {
+    for (const id of [...this.kept.keys()].slice(0, -MAX_KEPT_DRAFTS)) this.kept.delete(id);
     if (!this.draftFile) return;
+    const batch = this.state.batch;
     try {
       mkdirSync(join(this.draftFile, ".."), { recursive: true });
-      writeFileSync(this.draftFile, JSON.stringify(batch ? { batchId: batch.batchId, drafts: batch.drafts } : null), { mode: 0o600 });
+      writeFileSync(this.draftFile, JSON.stringify({ batchId: batch?.batchId ?? null, drafts: batch?.drafts ?? {}, kept: [...this.kept] }), { mode: 0o600 });
     } catch {
       // drafts are a convenience; never fail on them
     }
