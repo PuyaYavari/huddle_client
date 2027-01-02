@@ -84,3 +84,4 @@ No database changes (host 0010 and hub 0004 have theirs).
 | Commit | Date | Release | What |
 |---|---|---|---|
 | [dbe52dd](https://github.com/PuyaYavari/huddle_client/commit/dbe52dd897fb7e3926f0d4cb64859e73face35d3) | 2027-01-02 | | The form, the setup screen and card, the steps, publishing later; app 0.7.0 |
+| [c3e247c](https://github.com/PuyaYavari/huddle_client/commit/c3e247c6484698eaaccf8e88960ef0fa58b94aa1) | 2027-01-02 | | The end-to-end tests keep their host data in a temporary folder |
