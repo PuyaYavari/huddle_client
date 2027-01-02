@@ -3,7 +3,7 @@
 // carrying the hub's pushes (project cards, the owner's view, a new app) and requests (open a
 // project, the hub owner's actions).
 import { EventEmitter } from "node:events";
-import { newId, parseHubMessage, PROTOCOL_VERSION, type HubClientMessage, type HubMessage, type WithoutId } from "@huddle/protocol";
+import { newId, parseHubMessage, PROTOCOL_VERSION, type HubClientMessage, type HubMessage, type ProjectCard, type WithoutId } from "@huddle/protocol";
 import { WebSocket } from "ws";
 import { CLIENT_VERSION, type Auth } from "./connection.js";
 
@@ -149,3 +149,18 @@ export class HubConnection extends EventEmitter<HubConnectionEvents> {
     this.pending.clear();
   }
 }
+
+/**
+ * Whether a project being set up (client 0009) has come to the point where its host runs again:
+ * the structure is created (the lead writes the docs), or it's ready. The app then opens it by itself.
+ */
+export function setupMovedOn(before: ProjectCard | undefined, after: ProjectCard | undefined): boolean {
+  return !!before?.setup && !!after && before.setup !== after.setup && (after.setup === undefined || after.setup === "writing-docs");
+}
+
+/** The picker's note when the open project is gone: cancelled while it was set up, or no longer allowed. */
+export const goneNotice = (name: string, before: ProjectCard | undefined): string =>
+  before?.setup ? `The setup of ${name} was cancelled.` : `You no longer have access to ${name}.`;
+
+export const cancelledNotice = (name: string, keptFolder: string | null): string =>
+  `The setup of ${name} was cancelled.${keptFolder ? ` Its folder was kept, because it holds files Huddle didn't make: ${keptFolder}` : ""}`;

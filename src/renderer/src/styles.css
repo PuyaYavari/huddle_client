@@ -292,3 +292,26 @@ select { font: inherit; padding: 5px 7px; border-radius: 6px; border: 1px solid 
 .job summary { cursor: pointer; overflow-wrap: anywhere; }
 .job-reason { color: var(--bad); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
 .job-tail { max-width: 100%; box-sizing: border-box; max-height: 320px; overflow: auto; font-size: 11px; background: var(--code); padding: 8px; border-radius: 6px; white-space: pre; margin: 6px 0; }
+/* Client 0009: starting a project: the setup screen's one column, its card and the creation's steps. */
+.setup-screen { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; width: 100%; max-width: 860px; margin: 0 auto; }
+.setup-screen h1 { margin: 0; overflow-wrap: anywhere; }
+.setup-card { border-left: 3px solid var(--accent); overflow-wrap: anywhere; flex: none; }
+.setup-card.old { border-left-color: var(--line); color: var(--muted); }
+.setup-card summary { cursor: pointer; }
+.setup-card .card + .card { margin: 0; }
+.setup-projects { margin: 0; padding-left: 18px; }
+.setup-projects li { margin: 4px 0; }
+.quick-replies { margin-top: 8px; }
+.repo-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.repo-names label { display: flex; flex-direction: column; gap: 3px; }
+.setup-steps { list-style: none; margin: 0; padding: 0; }
+.setup-steps li { display: flex; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; }
+.setup-steps li > span:first-child { width: 16px; text-align: center; flex: none; }
+.setup-steps li.waiting { color: var(--muted); }
+.setup-steps li.running { font-weight: 600; }
+.setup-steps li.done > span:first-child { color: var(--ok); }
+.setup-steps li.failed > span:first-child, .step-error { color: var(--bad); }
+.step-error { font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.github-where select { width: auto; min-width: 140px; }
+.steps-title { margin-top: 0; }

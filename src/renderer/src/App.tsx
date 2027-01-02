@@ -6,14 +6,14 @@
 // a page opened from the status bar (decision 8). On a phone (client 0007) the same screens sit
 // behind a menu drawer, without Commands and Changes (they need the PC), with the lock before
 // anything shows and "Waiting for your PC" on top of Questions.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { HubState, Snapshot } from "../../shared/api";
 import { api, useSnapshot } from "./api";
 import { AgentsLine, AgentsPanel } from "./screens/Agents";
 import { Changes } from "./screens/Changes";
 import { InUseElsewhere, PcWaitedBanner, WaitingForPcCard } from "./screens/Devices";
 import { Commands } from "./screens/Commands";
-import { Hub } from "./screens/Hub";
+import { Hub, type HubTab } from "./screens/Hub";
 import { Messages } from "./screens/Messages";
 import { Owner } from "./screens/Owner";
 import { Planning } from "./screens/Planning";
@@ -22,6 +22,7 @@ import { Progress } from "./screens/Progress";
 import { Questions } from "./screens/Questions";
 import { SettingsPage } from "./screens/Settings";
 import { FolderStep, Setup } from "./screens/Setup";
+import { SetupScreen } from "./screens/StartProject";
 
 export type Section = "questions" | "commands" | "changes" | "messages" | "progress" | "planning" | "owner" | "settings" | "hub" | "projects";
 
@@ -78,7 +79,18 @@ function Shell({ snap }: { snap: Snapshot }) {
   const running = s?.commands.some((c) => c.phase === "preparing" || c.phase === "running" || c.phase === "sending") ?? false;
   const isOwner = s?.me?.role === "owner";
   const hubOwner = hub.person?.hubOwner === true;
+  /** A project still being set up shows only its setup, whatever section is open (client 0009 decision 2). */
+  const card = hub.projects.find((p) => p.id === hub.current);
+  const settingUp = card?.setup !== undefined;
   const [drawer, setDrawer] = useState(false);
+  const [hubTab, setHubTab] = useState<HubTab>("projects");
+  const [ready, setReady] = useState<{ id: string; name: string } | null>(null);
+  // The open project's setup ended while the app watched: say so once, with the next step.
+  const wasSettingUp = useRef<string | null>(null);
+  useEffect(() => {
+    if (card && !settingUp && wasSettingUp.current === card.id) setReady({ id: card.id, name: card.name });
+    wasSettingUp.current = card && settingUp ? card.id : null;
+  }, [card?.id, settingUp]);
   /** The agents panel: closed (null), or open, optionally about one feature (client 0008). */
   const [agentsOpen, setAgentsOpen] = useState<{ feature?: string } | null>(null);
   const go = (to: Section) => {
@@ -96,12 +108,12 @@ function Shell({ snap }: { snap: Snapshot }) {
   // Opening or closing a project moves to its first section or back to the picker.
   useEffect(() => {
     if (snap.phase === "picker" && PROJECT_SECTIONS.includes(section)) setSection("projects");
-    if (snap.phase === "client" && section === "projects") {
+    if (snap.phase === "client" && section === "projects" && !settingUp) {
       const saved = phone ? savedSection() : null;
       setSection(saved && PROJECT_SECTIONS.includes(saved) && (saved !== "owner" || isOwner) ? saved : "questions");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap.phase, hub.current]);
+  }, [snap.phase, hub.current, settingUp]);
 
   // A command waiting for approval brings the Commands section to the front (client 0004 decision 12).
   const firstAsking = asking[0]?.msg.commandId;
@@ -109,7 +121,9 @@ function Shell({ snap }: { snap: Snapshot }) {
     if (firstAsking !== undefined) setSection("commands");
   }, [firstAsking]);
 
-  const nav: { id: Section; label: string; count?: number; warn?: boolean }[] = s
+  const nav: { id: Section; label: string; count?: number; warn?: boolean }[] = settingUp
+    ? [{ id: "projects", label: "Setup" }]
+    : s
     ? [
         { id: "questions", label: "Questions", count: (s.batch ? s.batch.questions.length : s.waiting.count) + s.collisions.length, warn: s.collisions.length > 0 },
         ...(phone
@@ -128,9 +142,13 @@ function Shell({ snap }: { snap: Snapshot }) {
   if (phone) nav.push({ id: "settings", label: "Settings" });
   const pcWaiting = s?.status?.waitingForPc ?? [];
   const navCount = nav.reduce((n, x) => n + (x.warn ? (x.count ?? 0) : 0), 0) + (phone ? pcWaiting.length : 0);
-  const title = nav.find((n) => n.id === section)?.label ?? "Huddle";
-
   const inProject = PROJECT_SECTIONS.includes(section) || section === "projects";
+  const shown: Section = settingUp && inProject ? "projects" : section;
+  const title = nav.find((n) => n.id === shown)?.label ?? "Huddle";
+  const openProject = (id: string) => {
+    go("projects");
+    void api().openProject(id);
+  };
   return (
     <div className={`shell ${phone ? "phone" : ""} ${drawer ? "drawer-open" : ""}`}>
       {phone && (
@@ -147,7 +165,24 @@ function Shell({ snap }: { snap: Snapshot }) {
         </div>
       )}
       <div className="banners">
-        {s && <Banners snap={snap} go={go} />}
+        {ready && ready.id === hub.current && (
+          <div className="banner info" role="status">
+            <div className="grow">
+              <b>{ready.name} is ready.</b> The lead asks about its first feature in Planning.
+            </div>
+            <button
+              onClick={() => {
+                setHubTab("access");
+                go("hub");
+                setReady(null);
+              }}
+            >
+              Invite people
+            </button>
+            <button onClick={() => setReady(null)}>Close</button>
+          </div>
+        )}
+        {s && !settingUp && <Banners snap={snap} go={go} />}
         {!phone && s && <PcWaitedBanner items={pcWaiting} go={go} />}
         {phone && hub.connection === "offline" && (
           <div className="banner" role="status">
@@ -169,19 +204,23 @@ function Shell({ snap }: { snap: Snapshot }) {
       <nav className="sidebar" aria-label="Sections">
         <Switcher hub={hub} current={hub.current} />
         {nav.map((n) => (
-          <button key={n.id} className={`nav ${section === n.id ? "active" : ""} ${n.id === "hub" ? "nav-hub" : ""}`} onClick={() => go(n.id)}>
+          <button key={n.id} className={`nav ${shown === n.id ? "active" : ""} ${n.id === "hub" ? "nav-hub" : ""}`} onClick={() => {
+            if (n.id === "hub") setHubTab("projects");
+            go(n.id);
+          }}>
             {n.label}
             {n.id === "questions" && phone && pcWaiting.length ? <span className="badge" title="Waiting for your PC">{pcWaiting.length} PC</span> : null}
             {n.count ? <span className={`badge ${n.warn ? "warn" : ""}`}>{n.count}</span> : null}
           </button>
         ))}
       </nav>
-      <main className={`content ${section === "planning" && s ? "fill" : ""}`}>
-        {section === "hub" && hubOwner && <Hub hub={hub} />}
+      <main className={`content ${(section === "planning" && s && !settingUp) || (settingUp && inProject) ? "fill" : ""}`}>
+        {section === "hub" && hubOwner && <Hub key={hubTab} hub={hub} startTab={hubTab} openProject={openProject} />}
         {section === "settings" && <SettingsPage snap={snap} />}
         {inProject && snap.phase === "picker" && <Picker hub={hub} openHub={hubOwner ? () => setSection("hub") : undefined} />}
-        {inProject && snap.phase === "starting" && <Starting snap={snap} />}
-        {s && (
+        {inProject && settingUp && <SetupScreen key={card!.id} snap={snap} card={card!} />}
+        {inProject && !settingUp && snap.phase === "starting" && <Starting snap={snap} />}
+        {s && !settingUp && (
           <>
             {section === "questions" && (
               <>
@@ -401,7 +440,10 @@ function StatusBar({ snap, openSettings, openAgents }: { snap: Snapshot; openSet
   const hub = snap.hub;
   const where = hub?.address.replace(/^ws:\/\/|\/ws$/g, "") ?? "";
   const project = hub?.current ? (hub.projects.find((p) => p.id === hub.current)?.name ?? hub.current) : null;
-  const state = s
+  const creating = hub?.projects.find((p) => p.id === hub.current)?.setup;
+  const state = creating === "creating" || creating === "failed"
+    ? { dot: "warn", text: creating === "failed" ? `Creating ${project} stopped` : `Creating ${project}…` }
+    : s
     ? s.connection === "connected"
       ? s.status?.state === "paused"
         ? { dot: "warn", text: `${project} paused${s.status.reason ? `: ${s.status.reason}` : ""}` }

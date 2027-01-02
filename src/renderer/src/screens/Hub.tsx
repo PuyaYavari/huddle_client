@@ -8,12 +8,14 @@ import { inviteMessage } from "../../../core/invite";
 import type { HubOwnerRequest, HubState } from "../../../shared/api";
 import { api } from "../api";
 import { DeviceList } from "./Devices";
+import { Publish, SETUP_TEXT, StartProject, Steps } from "./StartProject";
 
-type Tab = "projects" | "users" | "access" | "activity";
+export type HubTab = "projects" | "users" | "access" | "activity";
+type Tab = HubTab;
 type Role = "owner" | "developer";
 
 /** A hub request; returns the reply, or shows its error through `fail`. */
-async function ask(m: HubOwnerRequest, fail: (e: string | null) => void): Promise<HubMessage | null> {
+export async function ask(m: HubOwnerRequest, fail: (e: string | null) => void): Promise<HubMessage | null> {
   const r = await api().hubRequest(m);
   if ("error" in r) {
     fail(r.error);
@@ -23,8 +25,8 @@ async function ask(m: HubOwnerRequest, fail: (e: string | null) => void): Promis
   return r;
 }
 
-export function Hub({ hub }: { hub: HubState }) {
-  const [tab, setTab] = useState<Tab>("projects");
+export function Hub({ hub, startTab = "projects", openProject }: { hub: HubState; startTab?: Tab; openProject: (id: string) => void }) {
+  const [tab, setTab] = useState<Tab>(startTab);
   const view = hub.view;
   const tabs: { id: Tab; label: string }[] = [
     { id: "projects", label: "Projects" },
@@ -51,7 +53,7 @@ export function Hub({ hub }: { hub: HubState }) {
         <div className="card empty">Loading the hub…</div>
       ) : (
         <>
-          {tab === "projects" && <Projects view={view} />}
+          {tab === "projects" && <Projects view={view} local={hub.local === true} openProject={openProject} />}
           {tab === "users" && <Users view={view} address={hub.address} />}
           {tab === "access" && <Access view={view} />}
           {tab === "activity" && <Activity />}
@@ -69,14 +71,48 @@ function uptime(since: string | null): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
-function Projects({ view }: { view: HubView }) {
+function Projects({ view, local, openProject }: { view: HubView; local: boolean; openProject: (id: string) => void }) {
+  const [form, setForm] = useState<"start" | "add" | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const close = (note?: string) => {
+    setForm(null);
+    setSaved(note ?? null);
+  };
   return (
     <div className="stack">
-      <AddProject />
+      {form === null && (
+        <div className="row">
+          <button className="primary" onClick={() => setForm("start")}>
+            Start a project
+          </button>
+          <button onClick={() => setForm("add")}>Add an existing project</button>
+          {saved && <span className="muted small">{saved}</span>}
+        </div>
+      )}
+      {form === "start" && <StartProject local={local} close={() => close()} started={openProject} />}
+      {form === "add" && <AddProject close={close} />}
       {view.projects.length === 0 && <div className="card empty">No projects yet.</div>}
-      {view.projects.map((p) => (
-        <ProjectRow key={p.id} p={p} usage={view.usage.filter((u) => u.projectId === p.id)} />
-      ))}
+      {view.projects.map((p) =>
+        p.setup ? <SetupRow key={p.id} p={p} open={() => openProject(p.id)} /> : <ProjectRow key={p.id} p={p} usage={view.usage.filter((u) => u.projectId === p.id)} />,
+      )}
+    </div>
+  );
+}
+
+/** A project that is still being set up (client 0009): only its state and the way back into it. */
+function SetupRow({ p, open }: { p: HubView["projects"][number]; open: () => void }) {
+  return (
+    <div className="card stack" aria-label={`Project ${p.name}`}>
+      <div className="spread">
+        <h2>{p.name}</h2>
+        <span className={`pill ${p.setup === "failed" ? "bad" : "warn"}`}>{SETUP_TEXT[p.setup!]}</span>
+      </div>
+      <div className="small muted">
+        <code>{p.root}</code>
+      </div>
+      <div className="row">
+        <button onClick={open}>{p.setup === "setting-up" ? "Continue the setup" : "Open"}</button>
+      </div>
     </div>
   );
 }
@@ -91,6 +127,10 @@ function ProjectRow({ p, usage }: { p: HubView["projects"][number]; usage: HubVi
   const tokens = usage.reduce((n, u) => n + u.tokensIn + u.tokensOut, 0);
   const dirty = idle !== String(p.idleMinutes) || model !== (p.settings.model ?? "") || effort !== (p.settings.effort ?? "") || builder !== p.settings.builder;
   const running = p.state === "running" || p.state === "starting";
+  const [publishing, setPublishing] = useState(false);
+  // A local project also keeps the steps of its creation: only steps with a GitHub choice are a publishing.
+  const steps = p.localOnly && p.progress?.github ? p.progress.steps : undefined;
+  const failed = steps?.some((x) => x.state === "failed") === true;
   return (
     <div className="card stack" aria-label={`Project ${p.name}`}>
       <div className="spread">
@@ -179,19 +219,20 @@ function ProjectRow({ p, usage }: { p: HubView["projects"][number]; usage: HubVi
         >
           Remove
         </button>
+        {p.localOnly && !publishing && !steps && <button onClick={() => setPublishing(true)}>Publish to GitHub</button>}
       </div>
+      {steps && <Steps title={failed ? "Publishing to GitHub stopped" : "Publishing to GitHub"} steps={steps} />}
+      {p.localOnly && ((publishing && !steps) || failed) && <Publish p={p} close={steps ? undefined : () => setPublishing(false)} />}
       {error && <div className="error">{error}</div>}
     </div>
   );
 }
 
-function AddProject() {
-  const [open, setOpen] = useState(false);
+function AddProject({ close }: { close: (note?: string) => void }) {
   const [name, setName] = useState("");
   const [root, setRoot] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [starter, setStarter] = useState<{ projectId: string; text: string } | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
   if (starter)
     return (
       <div className="card stack">
@@ -204,42 +245,23 @@ function AddProject() {
             className="primary"
             onClick={async () => {
               if (await ask({ type: "hub.project.huddleJson", projectId: starter.projectId, text: starter.text }, setError)) {
-                setSaved(`${name} added; its huddle.json is saved and the lead will commit it.`);
-                setStarter(null);
-                setName("");
-                setRoot("");
-                setOpen(false);
+                close(`${name} added; its huddle.json is saved and the lead will commit it.`);
               }
             }}
           >
             Save huddle.json
           </button>
           <button
-            onClick={() => {
-              setSaved(`${name} added without a huddle.json.`);
-              setStarter(null);
-              setName("");
-              setRoot("");
-              setOpen(false);
-            }}
+            onClick={() => close(`${name} added without a huddle.json.`)}
           >
             Skip
           </button>
         </div>
       </div>
     );
-  if (!open)
-    return (
-      <div className="row">
-        <button className="primary" onClick={() => setOpen(true)}>
-          Add a project
-        </button>
-        {saved && <span className="muted small">{saved}</span>}
-      </div>
-    );
   return (
     <div className="card stack">
-      <h2>Add a project</h2>
+      <h2>Add an existing project</h2>
       <input type="text" placeholder="Its name, e.g. Game" value={name} onChange={(e) => setName(e.target.value)} aria-label="Project name" />
       <div className="row" style={{ flexWrap: "nowrap" }}>
         <input type="text" placeholder="Its root folder (a git repository with a remote)" value={root} onChange={(e) => setRoot(e.target.value)} aria-label="Root folder" />
@@ -261,17 +283,12 @@ function AddProject() {
             const r = await ask({ type: "hub.project.add", name: name.trim(), root: root.trim() }, setError);
             if (r?.type !== "hub.project") return;
             if (r.starter) setStarter({ projectId: r.projectId, text: r.starter });
-            else {
-              setSaved(`${name} added.`);
-              setName("");
-              setRoot("");
-              setOpen(false);
-            }
+            else close(`${name} added.`);
           }}
         >
           Add
         </button>
-        <button onClick={() => setOpen(false)}>Cancel</button>
+        <button onClick={() => close()}>Cancel</button>
       </div>
     </div>
   );

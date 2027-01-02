@@ -728,7 +728,7 @@ describe("the hub owner's Hub section (client 0006 decision 1)", () => {
     expect(within(game).getByText(/up 1 h 5 min/)).toBeTruthy();
     expect(within(game).getByText(/1,500 tokens, ~\$1.25/)).toBeTruthy();
     expect(within(screen.getByLabelText("Project Tool")).getByText("It failed to start")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Add a project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add an existing project" }));
     fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "New" } });
     fireEvent.click(screen.getByRole("button", { name: "Browse…" }));
     await act(() => tick(10));

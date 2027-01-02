@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ProjectCard } from "@huddle/protocol";
 import type { HubState, Snapshot } from "../../../shared/api";
 import { api } from "../api";
+import { SETUP_TEXT } from "./StartProject";
 
 const STATE_TEXT: Record<ProjectCard["state"], string> = {
   running: "Running",
@@ -36,7 +37,7 @@ export function Picker({ hub, openHub }: { hub: HubState; openHub?: () => void }
         </div>
       )}
       {hub.connection === "connected" && hub.projects.length === 0 && (
-        <div className="card empty">{owner ? "No projects yet: add one in the hub (Manage the hub → Projects)." : "No projects yet: ask the hub owner for access."}</div>
+        <div className="card empty">{owner ? "No projects yet: start or add one in the hub (Manage the hub → Projects)." : "No projects yet: ask the hub owner for access."}</div>
       )}
       <div className="project-grid" role="list" aria-label="Projects">
         {hub.projects.map((p) => (
@@ -46,7 +47,12 @@ export function Picker({ hub, openHub }: { hub: HubState; openHub?: () => void }
               {p.waiting > 0 && <span className="badge warn" title={`${p.waiting} question${p.waiting > 1 ? "s" : ""} waiting for you`}>{p.waiting}</span>}
             </div>
             <div className="small muted">{p.role === "owner" ? "Owner" : "Developer"}</div>
-            <div className="small">
+            {p.setup && (
+              <div>
+                <span className={`pill ${p.setup === "failed" ? "bad" : "warn"}`}>{SETUP_TEXT[p.setup]}</span>
+              </div>
+            )}
+            <div className="small" hidden={p.setup !== undefined}>
               <span className={`dot ${stateDot(p.state)}`} />
               {STATE_TEXT[p.state]}
               {p.activity && <span className="pill ok activity">{p.activity === "building" ? "Building" : "Lead working"}</span>}
@@ -96,6 +102,7 @@ export function Switcher({ hub, current }: { hub: HubState; current: string | nu
             >
               <span className={`dot ${stateDot(p.state)}`} />
               <span className="grow">{p.name}</span>
+              {p.setup && <span className="small muted">{SETUP_TEXT[p.setup].toLowerCase()}</span>}
               {p.activity && <span className="small muted">{p.activity === "building" ? "building" : "lead working"}</span>}
               {hub.drafts.includes(p.id) && <span className="draft-dot" title="Unsent answers" />}
               {p.waiting > 0 && <span className="badge warn">{p.waiting}</span>}

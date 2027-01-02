@@ -303,3 +303,8 @@ body {
 .shell.phone .agents-bar { padding: 4px 12px; border-bottom: 1px solid var(--line, #8884); font-size: 13px; }
 .shell.phone .agents-line { display: flex; width: 100%; max-width: 100%; min-height: 0; }
 .shell.phone .agents-panel { width: 100vw; border-left: none; padding-top: max(14px, env(safe-area-inset-top)); }
+/* Client 0009: the setup screen fills the screen; its buttons wrap under the title. */
+.shell.phone .setup-screen { padding: 12px; }
+.shell.phone .setup-screen > .spread { flex-wrap: wrap; }
+.shell.phone .setup-screen .msg { max-width: 100%; }
+.shell.phone .setup-screen .compose textarea { min-height: 44px; }

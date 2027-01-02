@@ -1,7 +1,7 @@
 // The narrow bridge between the app's window and its main process (client 0004 "Design"): the
 // window gets snapshots of the state and may call only these actions. Types only, no code, so
 // both the Node side and the browser side can import it.
-import type { ClientMessage, DeviceInfo, HostMessage, HubClientMessage, HubMessage, HubView, PhonesSetup, ProjectCard, WithoutId } from "@huddle/protocol";
+import type { ClientMessage, DeviceInfo, GithubChoice, HostMessage, HubClientMessage, HubMessage, HubView, PhonesSetup, ProjectCard, WithoutId } from "@huddle/protocol";
 import type { Draft, SessionState } from "../core/session.js";
 import type { ToolCheck } from "../core/requires.js";
 
@@ -42,6 +42,8 @@ export interface HubState {
   drafts: string[];
   /** The hub owner's view (decision 1); null for everyone else. */
   view: HubView | null;
+  /** The app runs on the hub's own computer, so it can browse the hub's folders (client 0009 decision 10). */
+  local?: boolean;
   /** The project open now, if any. */
   current: string | null;
   /** A short note for the picker, e.g. "You no longer have access to Beta." */
@@ -141,7 +143,14 @@ export type HubOwnerRequest = WithoutId<
         | "hub.person.revoke"
         | "hub.access.set"
         | "hub.activity"
-        | "hub.device.revoke";
+        | "hub.device.revoke"
+        | "hub.setup.check"
+        | "hub.github"
+        | "hub.setup.start"
+        | "hub.setup.cancel"
+        | "hub.setup.retry"
+        | "hub.setup.open"
+        | "hub.project.publish";
     }
   >
 >;
@@ -223,6 +232,14 @@ export interface HuddleApi {
   rejectProposal(proposalId: number, reason?: string): Promise<void>;
   reorderPlan(keys: string[]): Promise<void>;
 
+  // setting up a new project (client 0009)
+  /** Loads the open project's setup and its conversation. */
+  loadSetup(): Promise<void>;
+  /** "Show the setup": the lead makes the card from what it knows. */
+  showSetup(): Promise<void>;
+  /** Confirms the newest card; the error's text, or null. `folders`: renamed ones, old → new; `github` null: local only. */
+  confirmSetup(cardId: number, folders: Record<string, string>, github: GithubChoice | null): Promise<string | null>;
+
   // updates (decision 9)
   downloadUpdate(): Promise<void>;
   installUpdate(): Promise<void>;
@@ -280,6 +297,9 @@ export const CALLS = [
   "applyProposal",
   "rejectProposal",
   "reorderPlan",
+  "loadSetup",
+  "showSetup",
+  "confirmSetup",
   "downloadUpdate",
   "installUpdate",
   "copyText",

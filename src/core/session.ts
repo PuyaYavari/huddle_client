@@ -3,7 +3,7 @@
 // them, host 0001 decision 8), collisions, the lead's replies and notices. No UI code here.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentStatus, AnswerInput, HistoryEntry, HostMessage, QuestionView, Role, WaitingForPc, WithoutId, ClientMessage } from "@huddle/protocol";
+import type { AgentStatus, AnswerInput, GithubChoice, HistoryEntry, HostMessage, QuestionView, Role, WaitingForPc, WithoutId, ClientMessage } from "@huddle/protocol";
 import * as allowlist from "./allowlist.js";
 import { configDir } from "./config.js";
 import { draftComplete, type Draft } from "./drafts.js";
@@ -24,6 +24,7 @@ export type CollisionMsg = Extract<HostMessage, { type: "collision" }>;
 export type ApprovalMsg = Extract<HostMessage, { type: "approval" }>;
 export type CommandMsg = Extract<HostMessage, { type: "command" }>;
 export type OverviewMsg = Extract<HostMessage, { type: "overview" }>;
+export type SetupState = Extract<HostMessage, { type: "setup" }>["setup"];
 export type TopicView = Extract<HostMessage, { type: "topics" }>["topics"][number];
 export type TopicFull = Omit<Extract<HostMessage, { type: "topic" }>, "type" | "id" | "replyTo">;
 
@@ -117,6 +118,8 @@ export interface SessionState {
   /** Keys changed lately, highlighted for a while; "order" when the plan order changed. */
   highlight: string[];
   planning: PlanningState;
+  /** The new project's setup, once its screen asked for it (client 0009). */
+  setup: SetupState | null;
 }
 
 /** What the session needs from the connection; the tests use a fake. */
@@ -168,6 +171,7 @@ export class Session {
     overview: null,
     highlight: [],
     planning: { topics: [], open: null, leadWorking: false, unread: {} },
+    setup: null,
   };
   private planningVisible = false;
   private highlightTimer: ReturnType<typeof setTimeout> | null = null;
@@ -231,6 +235,7 @@ export class Session {
     void this.refreshHistory();
     void this.refreshOverview();
     if (w.developer.role === "owner") void this.loadTopics();
+    if (this.state.setup && this.state.setup.state !== "done") void this.loadSetup(); // back after a break: what was missed
   }
 
   // ---- progress and planning (client 0005) -------------------------------------------
@@ -311,6 +316,32 @@ export class Session {
     await this.run(async () => {
       await this.transport.request({ type: "planning.send", topicId: open.topic.id, text });
     });
+  }
+
+  // ---- setting up a new project (client 0009) ------------------------------------------
+
+  async loadSetup(): Promise<void> {
+    await this.run(async () => {
+      const r = await this.transport.request({ type: "setup.get" });
+      if (r.type !== "setup") throw new Error(r.type === "error" ? r.message : `unexpected ${r.type}`);
+      this.set({ setup: r.setup });
+      this.showTopic(await this.transport.request({ type: "planning.topic", topicId: r.setup.topicId }));
+    });
+  }
+
+  async showSetup(): Promise<void> {
+    await this.run(async () => {
+      await this.transport.request({ type: "setup.show" });
+    });
+  }
+
+  async confirmSetup(cardId: number, folders: Record<string, string>, github: GithubChoice | null): Promise<string | null> {
+    try {
+      const r = await this.transport.request({ type: "setup.confirm", cardId, ...(Object.keys(folders).length ? { folders } : {}), github });
+      return r.type === "error" ? r.message : null;
+    } catch (e) {
+      return (e as Error).message;
+    }
   }
 
   async applyProposal(proposalId: number): Promise<void> {
@@ -476,6 +507,8 @@ export class Session {
         void this.loadTopics();
         return;
       }
+      case "setup.changed":
+        return this.set({ setup: m.setup });
       case "planning.lead": {
         const open = this.state.planning.open;
         return this.setPlanning({ leadWorking: m.working, ...(open ? { open: { ...open, leadWorking: m.working } } : {}) });

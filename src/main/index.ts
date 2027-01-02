@@ -212,6 +212,9 @@ const handlers: Record<CallName, (...args: never[]) => unknown> = {
   applyProposal: (id: number) => service.getSession()?.applyProposal(id),
   rejectProposal: (id: number, reason?: string) => service.getSession()?.rejectProposal(id, reason),
   reorderPlan: (keys: string[]) => service.getSession()?.reorder(keys),
+  loadSetup: () => service.getSession()?.loadSetup(),
+  showSetup: () => service.getSession()?.showSetup(),
+  confirmSetup: (...a: Parameters<HuddleApi["confirmSetup"]>) => service.getSession()?.confirmSetup(...a) ?? "not connected",
   downloadUpdate: () => {
     const src = service.updateSourceNow();
     if (!app.isPackaged) return service.setUpdate({ state: "error", error: "updates work in the installed app only" });

@@ -5,7 +5,7 @@
 // Session as the desktop app without a copy of the codebase: commands and changes wait for the PC.
 import { checkVersion, PROTOCOL_VERSION, type HubMessage } from "@huddle/protocol";
 import { Connection } from "../core/connection";
-import { HubConnection, type HubAuth } from "../core/hub";
+import { cancelledNotice, goneNotice, HubConnection, setupMovedOn, type HubAuth } from "../core/hub";
 import { Session } from "../core/session";
 import type { HubOwnerRequest, HubState, HuddleApi, PhoneState, Settings, Snapshot, StartingState } from "../shared/api";
 import { createLock, lockAvailable, unlock } from "./lock";
@@ -247,11 +247,15 @@ export class MobileService implements HuddleApi {
     if (!this.hubState) return;
     if (m.type === "hub.projects") {
       const current = this.hubState.current;
+      const before = this.hubState.projects.find((p) => p.id === current);
       this.hubState = { ...this.hubState, projects: m.projects, drafts: this.draftsOf(m.projects.map((p) => p.id)) };
       if (current && !m.projects.some((p) => p.id === current)) {
-        const name = this.cardName(current);
         this.closeProject();
-        this.hubState = { ...this.hubState, current: null, notice: `You no longer have access to ${name}.` };
+        this.hubState = { ...this.hubState, current: null, notice: goneNotice(before?.name ?? current, before) };
+      } else if (current && setupMovedOn(before, m.projects.find((p) => p.id === current)) && this.session?.getState().connection !== "connected") {
+        // A new project's host runs again after the creation (client 0009): back into it.
+        this.closeProject();
+        void this.openProject(current);
       }
     } else if (m.type === "hub.view") {
       this.hubState = { ...this.hubState, view: m.view };
@@ -388,7 +392,14 @@ export class MobileService implements HuddleApi {
   async hubRequest(message: HubOwnerRequest): Promise<HubMessage | { error: string }> {
     if (!this.hub) return { error: "not signed in to a hub" };
     try {
-      return await this.hub.request(message);
+      const name = message.type === "hub.setup.cancel" ? this.cardName(message.projectId) : "";
+      const r = await this.hub.request(message);
+      if (r.type === "hub.setup.cancelled") {
+        await this.showPicker();
+        if (this.hubState) this.hubState = { ...this.hubState, notice: cancelledNotice(name, r.keptFolder) };
+        this.changed();
+      }
+      return r;
     } catch (e) {
       return { error: (e as Error).message };
     }
@@ -555,6 +566,15 @@ export class MobileService implements HuddleApi {
   }
   async sendTopic(text: string) {
     await this.s?.sendTopic(text);
+  }
+  async loadSetup() {
+    await this.s?.loadSetup();
+  }
+  async showSetup() {
+    await this.s?.showSetup();
+  }
+  async confirmSetup(...a: Parameters<HuddleApi["confirmSetup"]>) {
+    return this.s ? this.s.confirmSetup(...a) : "not connected";
   }
   async applyProposal(id: number) {
     await this.s?.applyProposal(id);

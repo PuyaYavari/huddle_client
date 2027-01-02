@@ -1,6 +1,6 @@
 # Start a project
 
-**Status:** Agreed (2027-01-02, broken down from product 0008) · **Project:** client (`client/`)
+**Status:** In progress (2027-01-02: built and tested; the real project on the owner's hub is left, product decision 18) · **Project:** client (`client/`)
 **Related:** host 0010 Project setup discussion, hub 0004 Starting projects
 **Product feature:** [0008 Start a project](../../../features/0008-start-a-project/README.md)
 
@@ -59,6 +59,12 @@ Lead    Which platform first?
 **Ready:** the project opens normally, with a notice: "Game is ready. Invite people", which opens Hub > Access. The setup conversation stays in Planning.
 
 **Publish to GitHub:** on a local project's card in Hub > Projects: account, visibility and names, then the same steps.
+
+**As built:**
+- `screens/StartProject.tsx` holds all of it. The card's "Edit names" opens the folders, the repositories, the account and the visibility; a repository's name follows its folder until it's edited.
+- During the creation the project's host is stopped; the app opens the project again by itself when the lead starts on the docs.
+- A project being set up makes no copy of the codebase on another PC; the app asks for the place when the project is ready.
+- A project in setup has only "Continue the setup" (or "Open") on its card in Hub > Projects; the settings come when it's ready.
 
 ## Testing
 - Screen tests: the form (name to folder, problems, Browse only on the hub's computer), quick replies, the card (edits, gh not ready, replaced cards), the steps with Retry, the picker's badge, nothing of it for others.

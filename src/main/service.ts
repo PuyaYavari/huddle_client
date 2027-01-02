@@ -12,10 +12,10 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { checkVersion, PROTOCOL_VERSION, type HubMessage, type ProjectCard } from "@huddle/protocol";
+import { checkVersion, PROTOCOL_VERSION, type HostMessage, type HubMessage, type ProjectCard } from "@huddle/protocol";
 import { configDir, forgetHub, loadHub, normalizeAddress, projectAddress, saveHub, updateHub, type HubEntry } from "../core/config.js";
 import { Connection, type Auth } from "../core/connection.js";
-import { HubConnection } from "../core/hub.js";
+import { cancelledNotice, goneNotice, HubConnection, setupMovedOn } from "../core/hub.js";
 import { parseInvite } from "../core/invite.js";
 import { checkRequires, type ToolCheck } from "../core/requires.js";
 import { Session } from "../core/session.js";
@@ -76,6 +76,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   private address: string | null = null;
   private folder: string | null = null;
   private needFolder = false;
+  /** The welcome of a project whose copy isn't settled yet (client 0009: not while it is set up). */
+  private copyWaits: Extract<HostMessage, { type: "welcome" }> | null = null;
   private copy: CopyState = { state: "none" };
   private workspace: GitWorkspace | LocalWorkspace | null = null;
   private codebase: string | null = null;
@@ -183,6 +185,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
         projects: w.projects,
         view: w.person.hubOwner ? (this.hubState?.view ?? null) : null,
         newApp: w.app && w.app.version !== this.appVersion ? w.app.version : null,
+        local: w.local !== undefined,
         devices: w.devices ?? [],
         phones: w.phones ?? null,
       };
@@ -315,11 +318,19 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     if (m.type === "hub.projects") {
       const current = this.hubState.current;
       const name = current ? this.cardName(current) : "";
+      const before = this.hubState.projects.find((p) => p.id === current);
       this.hubState = { ...this.hubState, projects: m.projects };
       if (current && !m.projects.some((p) => p.id === current)) {
         // Access removed (product 0004 decision 11): back to the picker.
         this.closeProject();
-        this.hubState = { ...this.hubState, current: null, notice: `You no longer have access to ${name}.` };
+        this.hubState = { ...this.hubState, current: null, notice: goneNotice(name, before) };
+      } else if (current) {
+        // A new project's host runs again after the creation (client 0009): back into it.
+        if (setupMovedOn(before, m.projects.find((p) => p.id === current)) && this.session?.getState().connection !== "connected") {
+          this.closeProject();
+          void this.wake(current);
+        }
+        this.settleCopy(current);
       }
       this.refreshDrafts();
     } else if (m.type === "hub.view") {
@@ -427,9 +438,42 @@ export class ClientService extends EventEmitter<ServiceEvents> {
   async hubRequest(message: HubOwnerRequest): Promise<HubMessage | { error: string }> {
     if (!this.hub) return { error: "not signed in to a hub" };
     try {
-      return await this.hub.request(message);
+      const name = message.type === "hub.setup.cancel" ? this.cardName(message.projectId) : "";
+      const r = await this.hub.request(message);
+      if (r.type === "hub.setup.cancelled") {
+        this.showPicker();
+        if (this.hubState) this.hubState = { ...this.hubState, notice: cancelledNotice(name, r.keptFolder) };
+        this.changed();
+      }
+      return r;
     } catch (e) {
       return { error: (e as Error).message };
+    }
+  }
+
+  /**
+   * The copy, once per connection: the codebase itself on the hub's computer (decision 12). A
+   * project being set up has nothing to copy yet: it waits until it's ready (client 0009).
+   */
+  private settleCopy(projectId: string): void {
+    const w = this.copyWaits;
+    const card = this.hubState?.projects.find((p) => p.id === projectId);
+    if (!w || !this.session || !card || card.setup) return;
+    this.copyWaits = null;
+    if (w.local) {
+      if (!(this.workspace instanceof LocalWorkspace) || this.workspace.dir !== w.local.codebase) {
+        this.workspace = new LocalWorkspace(w.local.codebase);
+        this.folder = w.local.codebase;
+        this.needFolder = false;
+        this.copy = { state: "local" };
+        this.session.setWorkspace(this.workspace);
+      }
+    } else if (!this.workspace) {
+      const known = this.entry?.projects[projectId]?.dir;
+      const place = this.entry?.place;
+      if (known) this.useCopy(known);
+      else if (place) void this.placeCopy(projectId, place);
+      else this.needFolder = true;
     }
   }
 
@@ -454,22 +498,8 @@ export class ClientService extends EventEmitter<ServiceEvents> {
       this.codebase = w.codebase ?? null;
       this.reopened = 0;
       session.welcomed(w);
-      // The copy, once per connection: the codebase itself on the hub's computer (decision 12).
-      if (w.local) {
-        if (!(this.workspace instanceof LocalWorkspace) || this.workspace.dir !== w.local.codebase) {
-          this.workspace = new LocalWorkspace(w.local.codebase);
-          this.folder = w.local.codebase;
-          this.needFolder = false;
-          this.copy = { state: "local" };
-          session.setWorkspace(this.workspace);
-        }
-      } else if (!this.workspace) {
-        const known = this.entry?.projects[projectId]?.dir;
-        const place = this.entry?.place;
-        if (known) this.useCopy(known);
-        else if (place) void this.placeCopy(projectId, place);
-        else this.needFolder = true;
-      }
+      this.copyWaits = w;
+      this.settleCopy(projectId);
       void this.runChecks();
     });
     conn.on("status", (s) => session.handle(s));
@@ -528,6 +558,7 @@ export class ClientService extends EventEmitter<ServiceEvents> {
     this.codebase = null;
     this.checks = null;
     this.starting = null;
+    this.copyWaits = null;
   }
 
   async checkPlace(place: string): Promise<{ folder: string; error: string | null }> {
