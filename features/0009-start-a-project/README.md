@@ -83,3 +83,4 @@ No database changes (host 0010 and hub 0004 have theirs).
 ## Commits
 | Commit | Date | Release | What |
 |---|---|---|---|
+| [dbe52dd](https://github.com/PuyaYavari/huddle_client/commit/dbe52dd897fb7e3926f0d4cb64859e73face35d3) | 2027-01-02 | | The form, the setup screen and card, the steps, publishing later; app 0.7.0 |
